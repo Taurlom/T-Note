@@ -34,8 +34,11 @@ interface NoteDao {
     /** Как у документов: один транзакционный прогон, без промежуточных состояний. */
     @Transaction
     suspend fun updatePositions(notes: List<NoteEntity>) {
-        notes.forEach { update(it) }
+        notes.forEach { updatePosition(it.id, it.position) }
     }
+
+    @Query("UPDATE notes SET position = :position WHERE id = :id")
+    suspend fun updatePosition(id: Long, position: Int)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(note: NoteEntity): Long

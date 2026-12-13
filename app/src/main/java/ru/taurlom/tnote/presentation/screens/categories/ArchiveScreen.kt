@@ -11,7 +11,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -28,6 +27,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ru.taurlom.tnote.R
 import ru.taurlom.tnote.domain.model.Category
+import ru.taurlom.tnote.presentation.components.AppScaffold
 import ru.taurlom.tnote.presentation.components.AppTopBar
 import ru.taurlom.tnote.presentation.components.ArchiveCategoryCard
 import ru.taurlom.tnote.presentation.components.ConfirmDeleteDialog
@@ -58,7 +58,7 @@ fun ArchiveScreen(onBackClick: () -> Unit, viewModel: ArchiveViewModel = hiltVie
         uiState.categories.filter { searchMatch(query, it.name) }
     }
 
-    Scaffold(
+    AppScaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             if (search.active) {

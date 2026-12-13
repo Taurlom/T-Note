@@ -82,7 +82,11 @@ class DailyDigestNotifier @Inject constructor(@ApplicationContext private val co
             .build()
         // Один и тот же id: вчерашняя сводка заменяется сегодняшней,
         // «шторка» не копит их очередь.
-        manager.notify(DIGEST_NOTIFICATION_ID, notification)
+        try {
+            manager.notify(DIGEST_NOTIFICATION_ID, notification)
+        } catch (_: SecurityException) {
+            // Разрешение могли отозвать после areNotificationsEnabled().
+        }
     }
 
     private companion object {

@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -26,6 +25,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ru.taurlom.tnote.R
 import ru.taurlom.tnote.domain.util.NoteTags
 import ru.taurlom.tnote.presentation.components.AppFab
+import ru.taurlom.tnote.presentation.components.AppScaffold
 import ru.taurlom.tnote.presentation.components.EmptyState
 import ru.taurlom.tnote.presentation.components.NoteItem
 import ru.taurlom.tnote.presentation.components.ReorderableLazyColumn
@@ -53,7 +53,7 @@ fun NotesScreen(onNoteClick: (Long) -> Unit, showBrandHeader: Boolean, viewModel
     val allTags = remember(uiState.notes) { uiState.notes.flatMap { it.tags } }
     val tagSuggestions = remember(allTags, query) { NoteTags.suggestions(allTags, query) }
 
-    Scaffold(
+    AppScaffold(
         modifier = Modifier
             .nestedScroll(scrollBehavior.nestedScrollConnection)
             .fillMaxSize(),

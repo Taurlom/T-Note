@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory
 import android.graphics.BitmapRegionDecoder
 import android.graphics.Matrix
 import android.graphics.Rect
+import android.os.Build
 import androidx.exifinterface.media.ExifInterface
 import java.io.File
 import java.io.FileOutputStream
@@ -177,7 +178,12 @@ internal fun decodeRegionCrop(path: String, selection: CropRect, photo: SampledP
     }
 
     return try {
-        val decoder = BitmapRegionDecoder.newInstance(path)
+        @Suppress("DEPRECATION") // Перегрузка с isShareable доступна до API 31.
+        val decoder = if (Build.VERSION.SDK_INT >= 31) {
+            BitmapRegionDecoder.newInstance(path)
+        } else {
+            BitmapRegionDecoder.newInstance(path, false)
+        }
         try {
             val region = decoder.decodeRegion(
                 Rect(left, top, right, bottom),

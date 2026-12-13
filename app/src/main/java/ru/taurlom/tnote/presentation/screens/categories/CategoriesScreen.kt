@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -28,7 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -38,6 +37,7 @@ import kotlinx.coroutines.launch
 import ru.taurlom.tnote.R
 import ru.taurlom.tnote.domain.model.Category
 import ru.taurlom.tnote.presentation.components.AppFab
+import ru.taurlom.tnote.presentation.components.AppScaffold
 import ru.taurlom.tnote.presentation.components.CategoryCard
 import ru.taurlom.tnote.presentation.components.CategoryInputDialog
 import ru.taurlom.tnote.presentation.components.EmptyState
@@ -47,6 +47,7 @@ import ru.taurlom.tnote.presentation.components.SectionTopBar
 import ru.taurlom.tnote.presentation.components.rememberSearchState
 import ru.taurlom.tnote.presentation.components.searchMatch
 import ru.taurlom.tnote.presentation.theme.AppTheme
+import ru.taurlom.tnote.presentation.theme.LocalAntiqueAtlas
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -59,7 +60,8 @@ fun CategoriesScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
-    val context = LocalContext.current
+    val resources = LocalResources.current
+    val antiqueAtlas = LocalAntiqueAtlas.current
     val scope = rememberCoroutineScope()
 
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
@@ -72,8 +74,8 @@ fun CategoriesScreen(
         scope.launch {
             viewModel.onEvent(CategoriesEvent.OnArchiveCategory(category))
             val result = snackbarHostState.showSnackbar(
-                message = context.getString(R.string.category_archived, category.name),
-                actionLabel = context.getString(R.string.undo),
+                message = resources.getString(R.string.category_archived, category.name),
+                actionLabel = resources.getString(R.string.undo),
             )
             if (result == SnackbarResult.ActionPerformed) {
                 viewModel.onEvent(CategoriesEvent.OnRestoreCategory(category))
@@ -90,10 +92,11 @@ fun CategoriesScreen(
         uiState.categories.filter { searchMatch(query, it.name) }
     }
 
-    Scaffold(
+    AppScaffold(
         modifier = Modifier
             .nestedScroll(scrollBehavior.nestedScrollConnection)
             .fillMaxSize(),
+        showAtlasShip = true,
         // Нижний бар лежит под пейджером в MainTabsScreen, его отступ уже
         // учтён. Статус-баром занимается шапка.
         contentWindowInsets = WindowInsets(0.dp, 0.dp, 0.dp, 0.dp),
@@ -147,6 +150,7 @@ fun CategoriesScreen(
                     onImportLists = onImportLists,
                     onSearchClick = search::open,
                     onArchiveClick = onArchiveClick,
+                    overAntiqueMap = antiqueAtlas,
                 )
             }
         },
@@ -176,7 +180,11 @@ fun CategoriesScreen(
                     items = visibleCategories,
                     key = { it.id },
                     onReorder = { viewModel.onEvent(CategoriesEvent.OnReorderCategories(it)) },
-                    contentPadding = PaddingValues(16.dp),
+                    contentPadding = if (antiqueAtlas) {
+                        PaddingValues(start = 14.dp, end = 14.dp, top = 10.dp, bottom = if (search.active) 10.dp else 90.dp)
+                    } else {
+                        PaddingValues(16.dp)
+                    },
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     // Drag-and-drop только в полном списке: перетаскивание
                     // отфильтрованного сломало бы позиции остальных списков.

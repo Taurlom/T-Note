@@ -2,18 +2,36 @@ package ru.taurlom.tnote.presentation.components
 
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
 import ru.taurlom.tnote.R
+import ru.taurlom.tnote.presentation.theme.AntiqueAtlasDivider
+import ru.taurlom.tnote.presentation.theme.AntiqueLine
+import ru.taurlom.tnote.presentation.theme.AntiquePaperShape
 import ru.taurlom.tnote.presentation.theme.AppTheme
+import ru.taurlom.tnote.presentation.theme.LocalAntiqueAtlas
 import ru.taurlom.tnote.presentation.theme.TNoteTheme
+import ru.taurlom.tnote.presentation.theme.antiquePaper
 
 sealed class BottomNavItem(
     /** Стабильный идентификатор для настроек видимости/порядка. */
@@ -94,28 +112,65 @@ fun BottomNavBar(
     onItemSelected: (BottomNavItem) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val antiqueAtlas = LocalAntiqueAtlas.current
+    if (antiqueAtlas) {
+        Box(
+            modifier.fillMaxWidth().antiquePaper().navigationBarsPadding().padding(horizontal = 8.dp, vertical = 4.dp),
+        ) {
+            NavigationBar(
+                modifier = Modifier.height(60.dp)
+                    .clip(AntiquePaperShape)
+                    .antiquePaper()
+                    .border(1.dp, AntiqueLine.copy(alpha = 0.74f), AntiquePaperShape),
+                containerColor = Color.Transparent,
+                windowInsets = WindowInsets(0, 0, 0, 0),
+            ) {
+                items.forEachIndexed { index, item ->
+                    if (index != 0) {
+                        Box(
+                            Modifier.align(Alignment.CenterVertically)
+                                .width(1.dp).height(25.dp).background(AntiqueLine.copy(alpha = 0.58f)),
+                        )
+                    }
+                    BottomNavEntry(item, selectedItem == item, onItemSelected)
+                }
+            }
+            AntiqueAtlasDivider(Modifier.align(Alignment.TopCenter).padding(horizontal = 9.dp))
+            AntiqueAtlasDivider(Modifier.align(Alignment.BottomCenter).padding(horizontal = 9.dp))
+        }
+        return
+    }
     NavigationBar(
         containerColor = AppTheme.colors.bottomNavContainer,
         modifier = modifier,
     ) {
         items.forEach { item ->
-            NavigationBarItem(
-                icon = {
-                    Icon(
-                        painter = painterResource(item.iconRes),
-                        contentDescription = stringResource(item.contentDescriptionRes),
-                    )
-                },
-                selected = selectedItem == item,
-                onClick = { onItemSelected(item) },
-                colors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = AppTheme.colors.bottomNavActiveIcon,
-                    unselectedIconColor = AppTheme.colors.bottomNavInactiveIcon,
-                    indicatorColor = AppTheme.colors.bottomNavIndicator,
-                ),
-            )
+            BottomNavEntry(item, selectedItem == item, onItemSelected)
         }
     }
+}
+
+@Composable
+private fun androidx.compose.foundation.layout.RowScope.BottomNavEntry(
+    item: BottomNavItem,
+    selected: Boolean,
+    onItemSelected: (BottomNavItem) -> Unit,
+) {
+    NavigationBarItem(
+        icon = {
+            Icon(
+                painter = painterResource(item.iconRes),
+                contentDescription = stringResource(item.contentDescriptionRes),
+            )
+        },
+        selected = selected,
+        onClick = { onItemSelected(item) },
+        colors = NavigationBarItemDefaults.colors(
+            selectedIconColor = AppTheme.colors.bottomNavActiveIcon,
+            unselectedIconColor = AppTheme.colors.bottomNavInactiveIcon,
+            indicatorColor = AppTheme.colors.bottomNavIndicator,
+        ),
+    )
 }
 
 // ── Preview ──

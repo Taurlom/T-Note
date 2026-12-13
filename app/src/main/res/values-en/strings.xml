@@ -1,4 +1,6 @@
 <resources>
+    <string name="attachment_copy_failed">Could not copy a photo. Try saving again, select the photo again, or remove any unavailable attachments.</string>
+    <string name="shared_attachment_copy_failed">Could not copy the imported note’s attachments. Try again or reopen the original file.</string>
     <string name="tasks_title">List</string>
     <string name="add_category">Add list</string>
     <string name="edit_category">Edit list</string>
@@ -171,8 +173,7 @@
     <string name="backup_exported_missing">Backup saved, but %1$d photo(s) were not found on the device and are not included</string>
     <string name="backup_import_meta">Backup from %1$s · photos in backup: %2$d</string>
     <string name="backup_import_meta_missing">Backup from %1$s · photos in backup: %2$d · already missing before it was created: %3$d</string>
-    <string name="backup_imported">Data restored, photos: %1$d</string>
-    <string name="backup_imported_missing">Data restored, photos: %1$d. Another %2$d photo(s) were already missing when the backup was created</string>
+    <string name="backup_restore_missing">Referenced photos missing from this backup: %1$d.</string>
     <string name="backup_error">Backup error: %1$s</string>
     <string name="backup_error_not_a_backup">the selected file is not a T-Note backup</string>
     <string name="backup_error_newer_version">the backup was created by a newer version of T-Note — update the app and try restoring again</string>
@@ -182,8 +183,9 @@
     <string name="backup_import_confirm_title">Restore from copy?</string>
     <string name="backup_import_confirm_text">Current lists, tasks, notes, events and documents will be replaced by the contents of the backup.</string>
     <string name="backup_restart_title">Restart required</string>
-    <string name="backup_restart_text">Data restored. Reconnect the calendar subscription — passwords are not included in the backup. Restart the app for the changes to take effect.</string>
+    <string name="backup_restart_text">The backup has been checked. Restart the app to restore the data. Then reconnect your calendar subscription: passwords are not included in the backup.</string>
     <string name="backup_restart_action">Restart</string>
+    <string name="backup_restore_rolled_back">Could not install the backup. Your previous data was kept.</string>
     <string name="app_version">Version %1$s (%2$d)</string>
     <string name="update_check_button">Check for updates</string>
     <string name="update_dialog_title">New version available</string>

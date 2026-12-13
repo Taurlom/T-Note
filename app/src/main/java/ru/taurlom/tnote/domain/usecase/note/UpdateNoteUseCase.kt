@@ -4,7 +4,6 @@ import ru.taurlom.tnote.di.NotePhotos
 import ru.taurlom.tnote.domain.model.Note
 import ru.taurlom.tnote.domain.repository.NoteRepository
 import ru.taurlom.tnote.domain.repository.PhotoStorage
-import ru.taurlom.tnote.domain.util.NoteImageRefs
 import javax.inject.Inject
 
 class UpdateNoteUseCase @Inject constructor(private val repository: NoteRepository, @NotePhotos private val photoStorage: PhotoStorage) {
@@ -20,22 +19,11 @@ class UpdateNoteUseCase @Inject constructor(private val repository: NoteReposito
      * createdAt) — свежий снапшот базы.
      */
     suspend operator fun invoke(note: Note, newPhotoUris: List<String> = emptyList()) {
-        val replacements = newPhotoUris.mapNotNull { uri ->
-            photoStorage.savePhotos(listOf(uri)).firstOrNull()?.let { uri to it }
-        }.toMap()
-        val content = NoteImageRefs.replace(note.content, replacements)
-        val fresh = repository.getByIdOnce(note.id) ?: note
-        val referenced = NoteImageRefs.extractAll(content)
-        val removedPaths = fresh.photoPaths - referenced.toSet()
-        repository.update(
-            fresh.copy(
-                title = note.title,
-                content = content,
-                photoPaths = referenced,
-                // Теги — из редактора (у свежего снапшота старые).
-                tags = note.tags,
-            ),
-        )
+        val removedPaths = photoStorage.withNotePhotos(note.content, newPhotoUris) { content, referenced ->
+            val fresh = repository.getByIdOnce(note.id) ?: error("Note no longer exists")
+            repository.update(fresh.copy(title = note.title, content = content, photoPaths = referenced, tags = note.tags))
+            fresh.photoPaths - referenced.toSet()
+        }
         photoStorage.deletePhotos(removedPaths)
     }
 }

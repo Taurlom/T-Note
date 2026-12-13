@@ -12,11 +12,11 @@ import ru.taurlom.tnote.domain.repository.BackupDescription
 /**
  * Результат операции с резервной копией; читается экраном один раз и
  * сбрасывается. Числа — из самопроверки архива: сколько фото реально в
- * копии и сколько отсутствовало ещё на момент её создания.
+ * копии и сколько указанных в базе фото не найдены.
  */
 sealed interface BackupResult {
     data class Exported(val photos: Int, val missing: Int) : BackupResult
-    data class Imported(val photos: Int, val missing: Int) : BackupResult
+    data class Imported(val missing: Int) : BackupResult
 
     /**
      * Ошибка — типизированная причина вместо готовой строки: текст

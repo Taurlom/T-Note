@@ -28,6 +28,7 @@ class SettingsRepositoryImpl @Inject constructor(private val dataStore: DataStor
     private val remindersEnabledKey = booleanPreferencesKey("reminders_enabled")
     private val reminderTimeMinutesKey = intPreferencesKey("reminder_time_minutes")
     private val documentsLockEnabledKey = booleanPreferencesKey("documents_lock_enabled")
+    private val lastRestoreIdKey = stringPreferencesKey("last_restore_id")
 
     override val selectedFont: Flow<AppFont> = dataStore.data
         .map { preferences ->
@@ -61,6 +62,17 @@ class SettingsRepositoryImpl @Inject constructor(private val dataStore: DataStor
     override suspend fun setVisibleSections(sections: List<String>) {
         dataStore.edit { preferences ->
             preferences[sectionsKey] = sections.joinToString(SECTIONS_DELIMITER)
+        }
+    }
+
+    override suspend fun applyBackupAppearance(restoreId: String, theme: ThemeKind, font: AppFont, sections: List<String>?) {
+        dataStore.edit { preferences ->
+            if (preferences[lastRestoreIdKey] != restoreId) {
+                preferences[themeKey] = theme.name
+                preferences[fontKey] = font.name
+                if (sections != null) preferences[sectionsKey] = sections.joinToString(SECTIONS_DELIMITER)
+                preferences[lastRestoreIdKey] = restoreId
+            }
         }
     }
 

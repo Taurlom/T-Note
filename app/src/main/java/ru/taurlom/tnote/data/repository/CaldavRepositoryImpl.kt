@@ -63,8 +63,8 @@ class CaldavRepositoryImpl @Inject constructor(
 ) : CaldavRepository {
 
     /**
-     * Координатор жизни подписки: подключение, отключение, выключение после
-     * восстановления копии, прогон движка и приписка «старья» идут под одним
+     * Координатор жизни подписки: подключение, отключение,
+     * прогон движка и приписка «старья» идут под одним
      * мьютексом. Транзакций Room для этого мало: движок держит вычитку в сети
      * секунды, и disconnect, вклинившийся между нею и применением, оставил бы
      * в базе строки с уже несуществующим accountId — их больше никто не
@@ -171,31 +171,6 @@ class CaldavRepositoryImpl @Inject constructor(
             passwordStore.clear(originOf(account.serverUrl) ?: account.serverUrl, account.username)
         }
         if (remaining.isEmpty()) scheduler.cancelPeriodic()
-    }
-
-    override suspend fun deactivateSubscriptions(): Int = lifecycleLock.withLock {
-        // Восстановление резервной копии меняет базу, а секреты живут
-        // отдельно: оставь мы подписки живыми, фоновый синк отправил бы
-        // сохранённый пароль на сервер из принесённой копии. Поэтому
-        // импортированные подписки выключаются (события и заметки остаются
-        // локальными строками), все секреты стираются, а фоновые прогоны
-        // снимаются — синхронизация продолжается только после нового
-        // подключения с вводом пароля.
-        passwordStore.clearAll()
-        scheduler.cancelAll()
-        val accounts = caldavDao.getAll()
-        accounts.forEach { account ->
-            tx.inTransaction {
-                // Отвязка вместо удаления: данные копии принадлежат
-                // пользователю, а серверная привязка (href, ETag) и очередь
-                // отправки — нет: по ним PUT/DELETE ушли бы на чужой адрес.
-                scheduledEventDao.detachFromAccount(account.id)
-                noteDao.detachFromAccount(account.id)
-                tombstoneDao.deleteAllFor(account.id)
-                caldavDao.deleteById(account.id)
-            }
-        }
-        accounts.size
     }
 
     override suspend fun sync(accountId: Long): CaldavSyncResult = lifecycleLock.withLock { syncLocked(accountId) }

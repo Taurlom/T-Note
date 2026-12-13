@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -35,6 +34,7 @@ import ru.taurlom.tnote.domain.model.Task
 import ru.taurlom.tnote.presentation.components.AppButton
 import ru.taurlom.tnote.presentation.components.AppDialog
 import ru.taurlom.tnote.presentation.components.AppFab
+import ru.taurlom.tnote.presentation.components.AppScaffold
 import ru.taurlom.tnote.presentation.components.AppTopBar
 import ru.taurlom.tnote.presentation.components.ConfirmDeleteDialog
 import ru.taurlom.tnote.presentation.components.EmptyState
@@ -70,7 +70,7 @@ fun TasksScreen(categoryId: Long, onBackClick: () -> Unit, viewModel: TasksViewM
         uiState.tasks.filter { searchMatch(query, it.title, it.description) }
     }
 
-    Scaffold(
+    AppScaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             if (search.active) {

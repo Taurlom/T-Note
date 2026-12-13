@@ -44,21 +44,6 @@ internal val LightOutline = Color(0xFF92978F) // границы полей и к
 internal val LightRed = Color(0xFFB7655A) // приглушённый красный маркер
 internal val LightAccent = Color(0xFF9AA5B0) // мягкий песочный фон FAB
 
-// ─── Примитивы светлой темы «Атлас» ────────────────────────────────
-internal val AtlasPaper = Color(0xFFF3F0E6) // бумажный фон
-internal val AtlasInk = Color(0xFF46534B) // чернильный серо-зелёный текст
-internal val AtlasSage = Color(0xFF65796A) // шалфейный основной акцент
-internal val AtlasPanel = Color(0xFFE4E8DC) // светлая шалфейная панель
-internal val AtlasSurface = Color(0xFFFCFAF3) // кремовая поверхность карточек
-internal val AtlasNav = Color(0xFFF9F7F0) // светлая нижняя навигация
-internal val AtlasSelected = Color(0xFFDDE3D6) // мягкое выделение
-internal val AtlasOutline = Color(0xFF91988D) // спокойный контур
-internal val AtlasOchre = Color(0xFF987C49) // приглушённая охра
-internal val AtlasTerracotta = Color(0xFFA96F5F) // мягкая терракота
-internal val AtlasFab = Color(0xFFE4C98E) // светлый охристый FAB
-
-internal val AtlasSky = Color(0xFFAAB4CB)
-
 // ─── Примитивы темы «Океан» ───────────────────────────────────────
 internal val Abyss = Color(0xFF0C2A33) // глубокий сине-зелёный фон
 internal val Reef = Color(0xFF143E49) // поверхности

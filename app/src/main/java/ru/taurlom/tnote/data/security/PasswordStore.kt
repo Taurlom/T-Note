@@ -69,10 +69,8 @@ class PasswordStore @Inject constructor(@ApplicationContext context: Context) {
             .apply()
     }
 
-    /** Все секреты прочь — восстановление резервной копии выключает подписки. */
-    fun clearAll() {
-        prefs.edit().clear().apply()
-    }
+    /** До старта воркеров после восстановления; очистка должна пережить гибель процесса. */
+    internal fun clearAllForRestore(): Boolean = prefs.edit().clear().commit()
 
     private fun encrypt(plain: String): String {
         val cipher = Cipher.getInstance(TRANSFORMATION)

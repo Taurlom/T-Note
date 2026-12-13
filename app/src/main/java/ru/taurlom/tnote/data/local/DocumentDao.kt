@@ -24,8 +24,11 @@ interface DocumentDao {
 
     @Transaction
     suspend fun updatePositions(documents: List<DocumentEntity>) {
-        documents.forEach { update(it) }
+        documents.forEach { updatePosition(it.id, it.position) }
     }
+
+    @Query("UPDATE documents SET position = :position WHERE id = :id")
+    suspend fun updatePosition(id: Long, position: Int)
 
     @Transaction
     @Query("SELECT * FROM documents WHERE id = :id")

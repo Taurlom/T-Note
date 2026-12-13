@@ -51,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
@@ -117,12 +118,15 @@ internal fun SettingsContent(
     showTimeDialog: Boolean,
     onShowTimeDialogChange: (Boolean) -> Unit,
     showRestartDialog: Boolean,
+    restoreMissingPhotos: Int,
+    cancelRestore: () -> Unit,
     onPendingImportUriChange: (Uri?) -> Unit,
     restartApp: () -> Unit,
     contentPadding: PaddingValues = PaddingValues(0.dp),
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(0) }
     val context = LocalContext.current
+    val resources = LocalResources.current
 
     Column(
         modifier = Modifier
@@ -192,7 +196,7 @@ internal fun SettingsContent(
                     viewModel.deletePastCalendar { cleanup ->
                         Toast.makeText(
                             context,
-                            context.getString(
+                            resources.getString(
                                 R.string.delete_past_done,
                                 cleanup.events,
                                 cleanup.notes,
@@ -280,13 +284,20 @@ internal fun SettingsContent(
         if (showRestartDialog) {
             AppDialog(
                 title = stringResource(R.string.backup_restart_title),
-                onDismissRequest = { },
+                onDismissRequest = cancelRestore,
                 text = {
                     Text(
                         text = stringResource(R.string.backup_restart_text),
                         style = MaterialTheme.typography.bodyLarge,
                         color = AppTheme.colors.dialogContent,
                     )
+                    if (restoreMissingPhotos > 0) {
+                        Text(
+                            text = stringResource(R.string.backup_restore_missing, restoreMissingPhotos),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = AppTheme.colors.dialogContent,
+                        )
+                    }
                 },
                 confirmButton = {
                     AppTextButton(
@@ -294,6 +305,7 @@ internal fun SettingsContent(
                         textRes = R.string.backup_restart_action,
                     )
                 },
+                dismissButton = { AppTextButton(onClick = cancelRestore, textRes = R.string.cancel) },
             )
         }
     }
@@ -416,11 +428,12 @@ private fun CaldavDisconnectDialog(account: CaldavAccount, onDismiss: () -> Unit
 private fun CaldavPublishResultToast(viewModel: SettingsViewModel) {
     val published by viewModel.caldavPublishResult.collectAsState()
     val context = LocalContext.current
+    val resources = LocalResources.current
     LaunchedEffect(published) {
         published?.let {
             Toast.makeText(
                 context,
-                context.getString(R.string.sync_publish_result, it),
+                resources.getString(R.string.sync_publish_result, it),
                 Toast.LENGTH_SHORT,
             ).show()
             viewModel.caldavPublishResultShown()
@@ -484,11 +497,12 @@ private fun CaldavAccountCard(account: CaldavAccount, busy: Boolean, viewModel: 
 private fun CaldavSyncResultToast(viewModel: SettingsViewModel) {
     val result by viewModel.caldavResult.collectAsState()
     val context = LocalContext.current
+    val resources = LocalResources.current
     LaunchedEffect(result) {
         result?.let {
             Toast.makeText(
                 context,
-                context.getString(R.string.sync_result, it.added, it.updated, it.removed, it.pushed),
+                resources.getString(R.string.sync_result, it.added, it.updated, it.removed, it.pushed),
                 Toast.LENGTH_SHORT,
             ).show()
             viewModel.caldavResultShown()
@@ -1084,6 +1098,7 @@ private fun DataTab(
 @Composable
 private fun AppTab(updateViewModel: UpdateViewModel) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     AppTextButton(
         onClick = updateViewModel::checkManually,
         textRes = R.string.update_check_button,
@@ -1093,7 +1108,7 @@ private fun AppTab(updateViewModel: UpdateViewModel) {
     Text(
         text = remember(context) {
             val info = context.packageManager.getPackageInfo(context.packageName, 0)
-            context.getString(
+            resources.getString(
                 R.string.app_version,
                 info.versionName ?: "?",
                 PackageInfoCompat.getLongVersionCode(info),

@@ -51,7 +51,11 @@ class UpdateNotifier @Inject constructor(@ApplicationContext private val context
             .build()
         // Один и тот же id: новое уведомление заменяет предыдущее,
         // «шторка» не копит очередь повторных напоминаний.
-        manager.notify(UPDATE_NOTIFICATION_ID, notification)
+        try {
+            manager.notify(UPDATE_NOTIFICATION_ID, notification)
+        } catch (_: SecurityException) {
+            // Разрешение могли отозвать после areNotificationsEnabled().
+        }
     }
 
     private companion object {

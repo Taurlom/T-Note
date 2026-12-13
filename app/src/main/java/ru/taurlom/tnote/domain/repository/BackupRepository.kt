@@ -8,7 +8,7 @@ import android.net.Uri
  * разделов нижней панели.
  *
  * Uri — SAF-адрес (файл, выбранный пользователем в «Сохранить как…» /
- * «Открыть»): приложение остаётся офлайн, без сетевых разрешений.
+ * «Открыть»). Для операций с копией свой сетевой сервис не нужен.
  */
 interface BackupRepository {
 
@@ -25,7 +25,7 @@ interface BackupRepository {
     suspend fun describeBackup(source: Uri): BackupDescription?
 
     /**
-     * Заменяет данные приложения содержимым копии из [source].
+     * Проверяет копию [source] и готовит её установку при перезапуске.
      *
      * Отказ — [BackupImportException] (наследник [IllegalStateException]).
      * Все проверки (формат, SQLite-заголовок, версия схемы, лимиты
@@ -35,6 +35,9 @@ interface BackupRepository {
      * процесса.
      */
     suspend fun importBackup(source: Uri): BackupSummary
+
+    /** Отменяет подготовленную установку, не меняя рабочие данные. */
+    suspend fun cancelPendingRestore()
 }
 
 /**
@@ -43,7 +46,7 @@ interface BackupRepository {
  * интерфейса. Текст исключения — для логов (английский), пользователю
  * он не показывается.
  */
-sealed class BackupImportException(message: String) : IllegalStateException(message) {
+sealed class BackupImportException(message: String, cause: Throwable? = null) : IllegalStateException(message, cause) {
 
     /** В архиве нет manifest.json — файл не является копией T-Note. */
     data object NotABackup :
@@ -55,9 +58,8 @@ sealed class BackupImportException(message: String) : IllegalStateException(mess
     /** В копии нет файла базы данных. */
     data object NoDatabase : BackupImportException("Backup contains no database")
 
-    /** Файл базы не читается как SQLite или версия схемы в нём нулевая. */
-    data object InvalidDatabase :
-        BackupImportException("Database file is not a valid SQLite database")
+    /** Файл не читается как SQLite или его структура несовместима с T-Note. */
+    class InvalidDatabase(cause: Throwable? = null) : BackupImportException("Database file is not a valid T-Note database", cause)
 
     /** Схема БД в копии новее текущей: копия от более новой версии приложения. */
     class NewerSchema(found: Int, current: Int) :
@@ -72,7 +74,7 @@ sealed class BackupImportException(message: String) : IllegalStateException(mess
         BackupImportException("Unpacked backup exceeds the size limit")
 }
 
-/** Итог экспорта/импорта: фото в копии и потери, известные ещё на экспорте. */
+/** Итог экспорта/импорта: число фото в архиве и пути к отсутствующим вложениям. */
 data class BackupSummary(val photos: Int, val missingPhotos: List<String> = emptyList())
 
 /** Шапка копии: чтобы пользователь подтверждал восстановление осознанно. */

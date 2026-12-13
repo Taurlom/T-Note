@@ -4,9 +4,15 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
 import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.room.migration.AutoMigrationSpec
+import androidx.room.testing.MigrationTestHelper
+import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
@@ -19,23 +25,24 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import ru.taurlom.tnote.data.local.AppDatabase
 import ru.taurlom.tnote.data.local.AppDatabaseMigration
+import ru.taurlom.tnote.data.local.entity.CaldavAccountEntity
+import ru.taurlom.tnote.data.local.entity.CalendarNoteEntity
+import ru.taurlom.tnote.data.local.useDatabase
+import ru.taurlom.tnote.data.repository.DocumentRepositoryImpl
+import ru.taurlom.tnote.data.repository.NoteRepositoryImpl
 import ru.taurlom.tnote.domain.model.AppFont
-import ru.taurlom.tnote.domain.model.CaldavAccount
-import ru.taurlom.tnote.domain.model.CaldavCalendarRef
-import ru.taurlom.tnote.domain.model.CaldavProvider
-import ru.taurlom.tnote.domain.model.CaldavSyncResult
 import ru.taurlom.tnote.domain.model.Document
 import ru.taurlom.tnote.domain.model.Note
 import ru.taurlom.tnote.domain.model.ThemeKind
 import ru.taurlom.tnote.domain.notifications.DailyDigestSchedule
 import ru.taurlom.tnote.domain.repository.BackupImportException
-import ru.taurlom.tnote.domain.repository.CaldavRepository
 import ru.taurlom.tnote.domain.repository.DocumentRepository
 import ru.taurlom.tnote.domain.repository.NoteRepository
 import ru.taurlom.tnote.domain.repository.SettingsRepository
@@ -69,6 +76,16 @@ import java.util.zip.ZipOutputStream
 class BackupRepositoryImplTest {
 
     private val context = ApplicationProvider.getApplicationContext<Context>()
+    private val oldSchemaFile = File(context.cacheDir, "pre-restore-migration.db")
+
+    @get:Rule
+    val migrationHelper = MigrationTestHelper(
+        instrumentation = InstrumentationRegistry.getInstrumentation(),
+        file = oldSchemaFile,
+        driver = AndroidSQLiteDriver(),
+        databaseClass = AppDatabase::class,
+        autoMigrationSpecs = emptyList<AutoMigrationSpec>(),
+    )
 
     /**
      * «Живая» база как в проде: реальный Room реальной схемы — импорт
@@ -83,7 +100,6 @@ class BackupRepositoryImplTest {
     private val settings = FakeSettingsRepository()
     private val documents = FakeDocumentRepository()
     private val notes = FakeNoteRepository()
-    private val caldav = FakeCaldavRepository()
 
     private val repository = BackupRepositoryImpl(
         context,
@@ -91,7 +107,6 @@ class BackupRepositoryImplTest {
         settings,
         documents,
         notes,
-        caldav,
     )
 
     /** Схема, о которой отчитывается открытое подключение (сейчас 16). */
@@ -180,26 +195,43 @@ class BackupRepositoryImplTest {
             docPhotos = mapOf("old.jpg" to "old-doc"),
             notePhotos = mapOf("old-note.jpg" to "old-note"),
         )
-        val backupDb = sqliteBytes(currentSchema, "backup-db")
+        val backupDb = roomBytes { db ->
+            DocumentRepositoryImpl(db.documentDao()).insert(
+                Document(title = "Restored document", photoPaths = listOf("$DOC_PHOTOS/new.jpg"), createdAt = 1L),
+            )
+            NoteRepositoryImpl(db.noteDao()).insert(
+                Note(
+                    title = "Restored note",
+                    content = "![]($NOTE_PHOTOS/n.jpg)",
+                    photoPaths = listOf("$NOTE_PHOTOS/n.jpg"),
+                    createdAt = 1L,
+                ),
+            )
+        }
         val source = backupZip(
-            MANIFEST to manifest(),
+            MANIFEST to manifest(theme = "ANTIQUE_ATLAS"),
             DB_ENTRY to backupDb,
             "$DOC_PHOTOS/new.jpg" to "new-doc".toByteArray(),
             "$NOTE_PHOTOS/n.jpg" to "new-note".toByteArray(),
         )
 
+        val before = liveSnapshot()
         val summary = runBlocking { repository.importBackup(source) }
 
         assertEquals(2, summary.photos)
-        // База заменена побайтово.
-        assertArrayEquals(backupDb, liveDbFile().readBytes())
+        assertTrue(summary.missingPhotos.isEmpty())
+        assertEquals(before, liveSnapshot())
+        finishAtStartup { db ->
+            assertEquals("Restored document", DocumentRepositoryImpl(db.documentDao()).getAll().first().single().title)
+            assertEquals("Restored note", NoteRepositoryImpl(db.noteDao()).getAll().first().single().title)
+        }
         // Каталоги фото заменены ЦЕЛИКОМ: прежних файлов не осталось.
         assertEquals(setOf("new.jpg"), docPhotosDir().list()!!.toSet())
         assertEquals("new-doc", File(docPhotosDir(), "new.jpg").readText())
         assertEquals(setOf("n.jpg"), notePhotosDir().list()!!.toSet())
         assertEquals("new-note", File(notePhotosDir(), "n.jpg").readText())
         // Тема и шрифт применены через репозиторий, а не файлом.
-        assertEquals(ThemeKind.OCEAN, settings.theme.value)
+        assertEquals(ThemeKind.ATLAS, settings.theme.value)
         assertEquals(AppFont.RUBIK, settings.font.value)
         assertNoSwapLeftovers()
         assertFalse(File(context.cacheDir, "backup_import").exists())
@@ -208,27 +240,85 @@ class BackupRepositoryImplTest {
     @Test
     fun `import deactivates sync subscriptions brought by the copy`() {
         seedLiveState()
-        val source = backupZip(MANIFEST to manifest(), DB_ENTRY to sqliteBytes(currentSchema, "backup-db"))
+        val backup = roomBytes { db ->
+            val accountId = db.caldavDao().insert(
+                CaldavAccountEntity(
+                    serverUrl = "https://example.com",
+                    username = "user",
+                    collectionUrl = "https://example.com/calendar",
+                    collectionName = "Test",
+                ),
+            )
+            db.calendarNoteDao().insert(
+                CalendarNoteEntity(eventDate = "2026-12-01", text = "Keep this note", caldavAccountId = accountId, dirty = true),
+            )
+        }
+        val source = backupZip(MANIFEST to manifest(), DB_ENTRY to backup)
 
         runBlocking { repository.importBackup(source) }
 
-        // Пароли в копию не пишутся, а подписки приходят вместе с базой:
-        // оставленный живым аккаунт с чужим адресом сервера отправил бы на
-        // него сохранённый на устройстве пароль (тот же логин — та же пара).
-        assertEquals(1, caldav.deactivated)
+        finishAtStartup { db ->
+            assertTrue(db.caldavDao().getAll().isEmpty())
+            val note = db.calendarNoteDao().getByDateOnce("2026-12-01")!!
+            assertEquals("Keep this note", note.text)
+            assertNull(note.caldavAccountId)
+            assertFalse(note.dirty)
+        }
     }
 
     @Test
-    fun `import that failed after the swap does not deactivate subscriptions`() {
+    fun `sqlite with a matching version but without T-Note tables is rejected`() {
         seedLiveState()
-        settings.explodeOnApplyTheme = true
+        val before = liveSnapshot()
         val source = backupZip(MANIFEST to manifest(), DB_ENTRY to sqliteBytes(currentSchema, "backup-db"))
 
-        failsWith<IllegalStateException> { runBlocking { repository.importBackup(source) } }
+        failsWith<BackupImportException.InvalidDatabase> { runBlocking { repository.importBackup(source) } }
 
-        // Откат вернул прежнюю базу с прежними подписками — трогать их не за
-        // чем: живые аккаунты со своими паролями остаются как были.
-        assertEquals(0, caldav.deactivated)
+        assertEquals(before, liveSnapshot())
+        assertEquals(BackupRestoreJournal.Result.NONE, BackupRestoreJournal(context).applyOnStartup())
+    }
+
+    @Test
+    fun `missing attachments are reported from actual Room rows not from manifest`() {
+        seedLiveState()
+        val path = "$NOTE_PHOTOS/absent.jpg"
+        val backup = roomBytes { db ->
+            NoteRepositoryImpl(db.noteDao()).insert(Note(title = "Note", photoPaths = listOf(path), createdAt = 1L))
+        }
+        val source = backupZip(MANIFEST to manifest(), DB_ENTRY to backup)
+        val result = runBlocking { repository.importBackup(source) }
+        assertEquals(listOf(path), result.missingPhotos)
+    }
+
+    @Test
+    fun `backup from schema 29 is migrated before installation`() {
+        seedLiveState()
+        migrationHelper.createDatabase(29).use { db ->
+            db.prepare("INSERT INTO notes (title, content, createdAt, position, tags) VALUES ('Old note', 'Keep me', 1, 0, '')").use {
+                it.step()
+            }
+        }
+        val source = backupZip(MANIFEST to manifest(), DB_ENTRY to oldSchemaFile.readBytes())
+        runBlocking { repository.importBackup(source) }
+
+        val staged = File(BackupRestoreJournal(context).staged, AppDatabase.DB_NAME)
+        assertEquals(currentSchema, SQLiteHeader.fileVersion(staged))
+        finishAtStartup { db ->
+            assertEquals("Keep me", NoteRepositoryImpl(db.noteDao()).getAll().first().single().content)
+        }
+    }
+
+    @Test
+    fun `cancelling a prepared restore leaves live data unchanged on restart`() {
+        seedLiveState(docPhotos = mapOf("old.jpg" to "original"))
+        val before = liveSnapshot()
+        val source = backupZip(MANIFEST to manifest(), DB_ENTRY to roomBytes())
+        runBlocking {
+            repository.importBackup(source)
+            repository.cancelPendingRestore()
+        }
+        assertEquals(BackupRestoreJournal.Result.NONE, BackupRestoreJournal(context).applyOnStartup())
+        assertEquals(before, liveSnapshot())
     }
 
     // ------------------------------------------------------------------
@@ -392,7 +482,7 @@ class BackupRepositoryImplTest {
         seedLiveState()
         val source = backupZip(
             MANIFEST to manifest(),
-            DB_ENTRY to sqliteBytes(currentSchema, "db"),
+            DB_ENTRY to roomBytes(),
             "$DOC_PHOTOS/../../escaped-doc.jpg" to "evil".toByteArray(),
             "$NOTE_PHOTOS/../../../escaped-note.jpg" to "evil".toByteArray(),
         )
@@ -400,6 +490,7 @@ class BackupRepositoryImplTest {
         // Импорт не падает: злонамеренные имена не ломают распаковку…
         runBlocking { repository.importBackup(source) }
 
+        finishAtStartup()
         // …но выпрямляются в безобидные имена ФАЙЛОВ внутри каталогов
         // фото (слеши заменяются на подчёркивания).
         assertTrue(File(docPhotosDir(), ".._.._escaped-doc.jpg").isFile)
@@ -416,25 +507,23 @@ class BackupRepositoryImplTest {
     // ------------------------------------------------------------------
 
     @Test
-    fun `failure after the swap rolls live data back byte for byte`() {
+    fun `failed installation rolls live data back byte for byte`() {
         seedLiveState(
             docPhotos = mapOf("old.jpg" to "old-doc"),
             notePhotos = mapOf("old-note.jpg" to "old-note"),
         )
         val before = liveSnapshot()
-        // Подмена файлов уже прошла, а применение настроек падает —
-        // ровно середина «транзакции», из которой обязан быть откат.
-        settings.explodeOnApplyTheme = true
         val source = backupZip(
             MANIFEST to manifest(),
-            DB_ENTRY to sqliteBytes(currentSchema, "backup-db"),
+            DB_ENTRY to roomBytes(),
             "$DOC_PHOTOS/new.jpg" to "new".toByteArray(),
             "$NOTE_PHOTOS/n.jpg" to "n".toByteArray(),
         )
 
-        failsWith<IllegalStateException> {
-            runBlocking { repository.importBackup(source) }
-        }
+        runBlocking { repository.importBackup(source) }
+        val restore = BackupRestoreJournal(context)
+        assertTrue(File(restore.staged, NOTE_PHOTOS).deleteRecursively())
+        assertEquals(BackupRestoreJournal.Result.ROLLED_BACK, restore.applyOnStartup())
 
         // Прежняя база и прежние каталоги фото восстановлены полностью.
         assertEquals(before, liveSnapshot())
@@ -443,21 +532,27 @@ class BackupRepositoryImplTest {
     }
 
     @Test
-    fun `import recovers from a previously crashed swap`() {
-        seedLiveState()
-        // Хвост импорта, убитого процессом между переименованиями:
-        // живая база отодвинута в .import-old, канонического файла нет.
-        val crashed = File(liveDbFile().path + ".import-old")
-        assertTrue(liveDbFile().renameTo(crashed))
-
-        val backupDb = sqliteBytes(currentSchema, "backup-db")
-        val source = backupZip(MANIFEST to manifest(), DB_ENTRY to backupDb)
+    fun `startup rolls back an interrupted installation with mixed generations`() {
+        seedLiveState(docPhotos = mapOf("old.jpg" to "original"))
+        val wal = File(liveDbFile().path + "-wal").apply { writeText("original wal") }
+        val before = liveSnapshot()
+        val source = backupZip(MANIFEST to manifest(), DB_ENTRY to roomBytes())
 
         runBlocking { repository.importBackup(source) }
 
-        // Новая база на месте, хвост прошлого импорта вычищен
-        // (выравнивание в swap() + discard после успеха).
-        assertArrayEquals(backupDb, liveDbFile().readBytes())
+        val restore = BackupRestoreJournal(context)
+        val root = restore.staged.parentFile!!
+        val marker = File(root, "installing.json")
+        val old = File(root, "old").apply { mkdirs() }
+        marker.writeText(JSONObject().put("present", 15).toString())
+        assertTrue(liveDbFile().renameTo(File(old, liveDbFile().name)))
+        assertTrue(wal.renameTo(File(old, wal.name)))
+        assertTrue(File(restore.staged, liveDbFile().name).renameTo(liveDbFile()))
+        assertTrue(docPhotosDir().renameTo(File(old, DOC_PHOTOS)))
+        assertEquals(BackupRestoreJournal.Result.ROLLED_BACK, BackupRestoreJournal(context).applyOnStartup())
+        assertEquals(before, liveSnapshot())
+        assertEquals("original wal", wal.readText())
+        assertEquals(BackupRestoreJournal.Result.NONE, BackupRestoreJournal(context).applyOnStartup())
         assertNoSwapLeftovers()
     }
 
@@ -497,7 +592,7 @@ class BackupRepositoryImplTest {
     @Test
     fun `visible sections roundtrip through export and import`() {
         settings.sections.value = listOf("notes", "tasks", "calendar")
-        seedLiveState()
+        seedLiveState(dbBytes = roomBytes())
         val target = File(context.cacheDir, "roundtrip.zip")
 
         runBlocking { repository.exportBackup(Uri.fromFile(target)) }
@@ -511,6 +606,7 @@ class BackupRepositoryImplTest {
         )
 
         runBlocking { repository.importBackup(Uri.fromFile(target)) }
+        finishAtStartup()
 
         // И восстановлен через репозиторий, а не файлом DataStore.
         assertEquals(
@@ -527,10 +623,11 @@ class BackupRepositoryImplTest {
         // manifest() не пишет visibleSections — формат копий 1.15.0.
         val source = backupZip(
             MANIFEST to manifest(),
-            DB_ENTRY to sqliteBytes(currentSchema, "db"),
+            DB_ENTRY to roomBytes(),
         )
 
         runBlocking { repository.importBackup(source) }
+        finishAtStartup()
 
         // Старая копия: настройку устройства не трогали — ни вызова,
         // ни изменения значения.
@@ -571,6 +668,24 @@ class BackupRepositoryImplTest {
     private fun docPhotosDir(): File = File(context.filesDir, DOC_PHOTOS)
 
     private fun notePhotosDir(): File = File(context.filesDir, NOTE_PHOTOS)
+
+    private fun roomBytes(seed: suspend (AppDatabase) -> Unit = {}): ByteArray {
+        val file = File.createTempFile("backup-room", ".db", context.cacheDir).apply { delete() }
+        AppDatabase.builder(context, file.absolutePath).setJournalMode(RoomDatabase.JournalMode.TRUNCATE).build().useDatabase { db ->
+            db.openHelper.writableDatabase
+            runBlocking { seed(db) }
+        }
+        return file.readBytes()
+    }
+
+    private fun finishAtStartup(verify: suspend (AppDatabase) -> Unit = {}) = runBlocking {
+        val restore = BackupRestoreJournal(context)
+        assertEquals(BackupRestoreJournal.Result.INSTALLED, restore.applyOnStartup())
+        AppDatabase.builder(context).setJournalMode(RoomDatabase.JournalMode.TRUNCATE).build().useDatabase { db ->
+            restore.finishCommitted(settings)
+            verify(db)
+        }
+    }
 
     /**
      * Снимок живого состояния «до/после»: база + оба каталога фото.
@@ -702,9 +817,6 @@ class BackupRepositoryImplTest {
         /** Экспорт падает при чтении темы — после открытия потока записи. */
         var explodeOnRead = false
 
-        /** Импорт падает при применении темы — после подмены файлов. */
-        var explodeOnApplyTheme = false
-
         override val selectedTheme: Flow<ThemeKind>
             get() = if (explodeOnRead) {
                 kotlinx.coroutines.flow.flow { throw IllegalStateException("theme read failed") }
@@ -715,7 +827,6 @@ class BackupRepositoryImplTest {
         override val selectedFont: Flow<AppFont> = font
 
         override suspend fun setSelectedTheme(theme: ThemeKind) {
-            if (explodeOnApplyTheme) throw IllegalStateException("theme apply failed")
             this.theme.value = theme
         }
 
@@ -733,6 +844,12 @@ class BackupRepositoryImplTest {
         override suspend fun setVisibleSections(sections: List<String>) {
             appliedSections.add(sections)
             this.sections.value = sections
+        }
+
+        override suspend fun applyBackupAppearance(restoreId: String, theme: ThemeKind, font: AppFont, sections: List<String>?) {
+            setSelectedTheme(theme)
+            setSelectedFont(font)
+            if (sections != null) setVisibleSections(sections)
         }
 
         // Напоминания бэкапу не нужны: болванки, чтобы интерфейс
@@ -784,47 +901,6 @@ class BackupRepositoryImplTest {
         override suspend fun updatePositions(notes: List<Note>) = error("не используется тестами копий")
 
         override suspend fun delete(note: Note) = error("не используется тестами копий")
-    }
-
-    /**
-     * Подписок бэкапу касается ровно одно: успешный импорт обязан выключить
-     * привезённые, отказ — оставить живые. Остальные методы — болванки.
-     */
-    private class FakeCaldavRepository : CaldavRepository {
-
-        var deactivated = 0
-
-        override suspend fun deactivateSubscriptions(): Int {
-            deactivated++
-            return 0
-        }
-
-        override fun observeAccounts(): Flow<List<CaldavAccount>> = error("не используется тестами копий")
-
-        override suspend fun discover(
-            provider: CaldavProvider,
-            server: String,
-            username: String,
-            password: String,
-        ): List<CaldavCalendarRef> = error("не используется тестами копий")
-
-        override suspend fun connect(
-            provider: CaldavProvider,
-            server: String,
-            username: String,
-            password: String,
-            calendar: CaldavCalendarRef,
-        ): Long = error("не используется тестами копий")
-
-        override suspend fun disconnect(accountId: Long, keepEvents: Boolean) = error("не используется тестами копий")
-
-        override suspend fun sync(accountId: Long): CaldavSyncResult = error("не используется тестами копий")
-
-        override suspend fun syncAll(): CaldavSyncResult = error("не используется тестами копий")
-
-        override fun observeLocalOnlyCount(): Flow<Int> = error("не используется тестами копий")
-
-        override suspend fun publishLocalOnly(accountId: Long): Int = error("не используется тестами копий")
     }
 
     private companion object {

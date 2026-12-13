@@ -2,6 +2,8 @@ package ru.taurlom.tnote.presentation.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -15,11 +17,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import ru.taurlom.tnote.R
+import ru.taurlom.tnote.presentation.theme.AntiqueAtlasDivider
 import ru.taurlom.tnote.presentation.theme.AppTheme
 
 /**
@@ -50,6 +54,7 @@ fun SectionTopBar(
     onImportLists: (() -> Unit)? = null,
     onSearchClick: (() -> Unit)? = null,
     onArchiveClick: (() -> Unit)? = null,
+    overAntiqueMap: Boolean = false,
 ) {
     val menuActions: @Composable () -> Unit = {
         if (onImportLists != null || onArchiveClick != null) {
@@ -87,29 +92,40 @@ fun SectionTopBar(
             },
         )
     } else {
-        AppTopBar(
-            title = title,
-            scrollBehavior = scrollBehavior,
-            actions = {
-                if (onSyncClick != null) {
-                    IconButton(onClick = onSyncClick) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_sync),
-                            contentDescription = stringResource(R.string.sync_refresh),
-                        )
+        val topBar: @Composable () -> Unit = {
+            AppTopBar(
+                title = title,
+                scrollBehavior = scrollBehavior,
+                transparentContainer = overAntiqueMap,
+                actions = {
+                    if (onSyncClick != null) {
+                        IconButton(onClick = onSyncClick) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_sync),
+                                contentDescription = stringResource(R.string.sync_refresh),
+                            )
+                        }
                     }
-                }
-                if (onSearchClick != null) {
-                    IconButton(onClick = onSearchClick) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_search),
-                            contentDescription = stringResource(R.string.search),
-                        )
+                    if (onSearchClick != null) {
+                        IconButton(onClick = onSearchClick) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_search),
+                                contentDescription = stringResource(R.string.search),
+                            )
+                        }
                     }
-                }
-                menuActions()
-            },
-        )
+                    menuActions()
+                },
+            )
+        }
+        if (overAntiqueMap) {
+            Column {
+                topBar()
+                AntiqueAtlasDivider(Modifier.padding(horizontal = 14.dp))
+            }
+        } else {
+            topBar()
+        }
     }
 }
 

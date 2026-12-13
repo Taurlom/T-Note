@@ -19,6 +19,9 @@ interface SettingsRepository {
     val visibleSections: Flow<List<String>>
     suspend fun setVisibleSections(sections: List<String>)
 
+    /** Применяется один раз после установки копии; всё оформление меняется одним сохранением. */
+    suspend fun applyBackupAppearance(restoreId: String, theme: ThemeKind, font: AppFont, sections: List<String>?)
+
     /**
      * Включена ли ежедневная сводка событий дня. По умолчанию — нет:
      * уведомления только по явному согласию пользователя, а не «все

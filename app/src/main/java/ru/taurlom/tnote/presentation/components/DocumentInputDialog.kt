@@ -22,7 +22,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -49,6 +48,8 @@ private const val FILE_PROVIDER_AUTHORITY_SUFFIX = ".fileprovider"
 @Composable
 fun DocumentInputDialog(
     document: Document? = null,
+    isSaving: Boolean = false,
+    attachmentCopyFailed: Boolean = false,
     onDismiss: () -> Unit,
     onConfirm: (document: Document, photoUris: List<Uri>, removedPhotoPaths: List<String>) -> Unit,
 ) {
@@ -57,13 +58,9 @@ fun DocumentInputDialog(
     var title by rememberSaveable { mutableStateOf(document?.title.orEmpty()) }
     var description by rememberSaveable { mutableStateOf(document?.description.orEmpty()) }
 
-    // Фото в черновике НЕ saveable: списки Uri/путей потребовали бы
-    // кастомного Saver, а потеря переустанавливаема (фото выбираются
-    // заново) — защищаем только невосстановимый текст.
-
     val existingPhotoPaths = remember(document) { document?.photoPaths ?: emptyList() }
-    val removedExistingPaths = remember { mutableStateListOf<String>() }
-    val newPhotoUris = remember { mutableStateListOf<Uri>() }
+    var removedExistingPaths by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    var newPhotoUris by rememberSaveable { mutableStateOf(arrayListOf<Uri>()) }
 
     val context = LocalContext.current
     val isCameraAvailable = remember {
@@ -77,7 +74,7 @@ fun DocumentInputDialog(
         contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = MAX_PHOTOS),
     ) { uris ->
         val availableSlots = MAX_PHOTOS - existingPhotoPaths.size + removedExistingPaths.size - newPhotoUris.size
-        newPhotoUris.addAll(uris.take(availableSlots.coerceAtLeast(0)))
+        newPhotoUris = ArrayList(newPhotoUris + uris.take(availableSlots.coerceAtLeast(0)))
     }
 
     val cameraLauncher = rememberLauncherForActivityResult(
@@ -88,7 +85,7 @@ fun DocumentInputDialog(
         if (success && capturedUri != null) {
             val availableSlots = MAX_PHOTOS - existingPhotoPaths.size + removedExistingPaths.size - newPhotoUris.size
             if (availableSlots > 0) {
-                newPhotoUris.add(capturedUri)
+                newPhotoUris = ArrayList(newPhotoUris + capturedUri)
             }
         }
     }
@@ -107,7 +104,7 @@ fun DocumentInputDialog(
 
     AppDialog(
         title = stringResource(if (isEdit) R.string.edit_document else R.string.add_document),
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isSaving) onDismiss() },
         text = {
             AppTextField(
                 value = title,
@@ -115,6 +112,7 @@ fun DocumentInputDialog(
                 label = stringResource(R.string.document_name),
                 singleLine = true,
                 required = true,
+                enabled = !isSaving,
                 modifier = Modifier.fillMaxWidth(),
             )
 
@@ -124,6 +122,7 @@ fun DocumentInputDialog(
                 label = stringResource(R.string.document_description),
                 minLines = 3,
                 maxLines = 5,
+                enabled = !isSaving,
                 modifier = Modifier.fillMaxWidth(),
             )
 
@@ -133,14 +132,19 @@ fun DocumentInputDialog(
                 newPhotoUris = newPhotoUris,
                 isCameraAvailable = isCameraAvailable,
                 onAddClick = {
-                    photoPickerLauncher.launch(
-                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                    )
+                    if (!isSaving) {
+                        photoPickerLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                        )
+                    }
                 },
-                onCameraClick = { launchCameraCapture() },
-                onRemoveExisting = { removedExistingPaths.add(it) },
-                onRemoveNew = { newPhotoUris.remove(it) },
+                onCameraClick = { if (!isSaving) launchCameraCapture() },
+                onRemoveExisting = { if (!isSaving) removedExistingPaths = ArrayList(removedExistingPaths + it) },
+                onRemoveNew = { if (!isSaving) newPhotoUris = ArrayList(newPhotoUris - it) },
             )
+            if (attachmentCopyFailed) {
+                Text(stringResource(R.string.attachment_copy_failed), color = AppTheme.colors.errorAccent)
+            }
         },
         confirmButton = {
             AppButton(
@@ -156,7 +160,7 @@ fun DocumentInputDialog(
                         removedExistingPaths.toList(),
                     )
                 },
-                enabled = title.isNotBlank(),
+                enabled = title.isNotBlank() && !isSaving,
             ) {
                 Text(stringResource(if (isEdit) R.string.save else R.string.create))
             }

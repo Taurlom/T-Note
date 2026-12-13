@@ -92,6 +92,7 @@ internal class FakeSettingsRepository(
     override suspend fun setSelectedTheme(theme: ThemeKind) = Unit
     override val visibleSections: Flow<List<String>> = flowOf(emptyList())
     override suspend fun setVisibleSections(sections: List<String>) = Unit
+    override suspend fun applyBackupAppearance(restoreId: String, theme: ThemeKind, font: AppFont, sections: List<String>?) = Unit
     override val remindersEnabled: Flow<Boolean> = enabled
     override suspend fun setRemindersEnabled(newEnabled: Boolean) {
         enabled.value = newEnabled

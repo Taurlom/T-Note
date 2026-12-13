@@ -9,7 +9,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -21,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
@@ -29,6 +29,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ru.taurlom.tnote.R
+import ru.taurlom.tnote.presentation.components.AppScaffold
 import ru.taurlom.tnote.presentation.components.AppTopBar
 import ru.taurlom.tnote.presentation.update.UpdateViewModel
 import kotlin.system.exitProcess
@@ -46,12 +47,14 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel(), updateViewMod
     val pendingImport by viewModel.pendingImport.collectAsStateWithLifecycle()
     val manualUpdateResult by updateViewModel.manualResult.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
     var showClearDialog by rememberSaveable { mutableStateOf(false) }
     var showPastDialog by rememberSaveable { mutableStateOf(false) }
     var pendingImportUri by rememberSaveable { mutableStateOf<Uri?>(null) }
     var showRestartDialog by rememberSaveable { mutableStateOf(false) }
+    var restoreMissingPhotos by rememberSaveable { mutableStateOf(0) }
     var showTimeDialog by rememberSaveable { mutableStateOf(false) }
 
     var notificationsBlocked by remember { mutableStateOf(false) }
@@ -82,46 +85,38 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel(), updateViewMod
             is BackupResult.Exported -> Toast.makeText(
                 context,
                 if (result.missing > 0) {
-                    context.getString(R.string.backup_exported_missing, result.missing)
+                    resources.getString(R.string.backup_exported_missing, result.missing)
                 } else {
-                    context.getString(R.string.backup_exported)
+                    resources.getString(R.string.backup_exported)
                 },
                 Toast.LENGTH_LONG,
             ).show()
 
             is BackupResult.Imported -> {
+                restoreMissingPhotos = result.missing
                 showRestartDialog = true
-                Toast.makeText(
-                    context,
-                    if (result.missing > 0) {
-                        context.getString(R.string.backup_imported_missing, result.photos, result.missing)
-                    } else {
-                        context.getString(R.string.backup_imported, result.photos)
-                    },
-                    Toast.LENGTH_LONG,
-                ).show()
             }
 
             is BackupResult.Failed -> {
                 val message = when (result) {
                     BackupResult.Failed.NotABackup ->
-                        context.getString(R.string.backup_error_not_a_backup)
+                        resources.getString(R.string.backup_error_not_a_backup)
 
                     BackupResult.Failed.NewerVersion ->
-                        context.getString(R.string.backup_error_newer_version)
+                        resources.getString(R.string.backup_error_newer_version)
 
                     BackupResult.Failed.Unreadable ->
-                        context.getString(R.string.backup_error_unreadable)
+                        resources.getString(R.string.backup_error_unreadable)
 
                     BackupResult.Failed.TooLarge ->
-                        context.getString(R.string.backup_error_too_large)
+                        resources.getString(R.string.backup_error_too_large)
 
                     is BackupResult.Failed.Error ->
-                        result.detail ?: context.getString(R.string.backup_error_unknown)
+                        result.detail ?: resources.getString(R.string.backup_error_unknown)
                 }
                 Toast.makeText(
                     context,
-                    context.getString(R.string.backup_error, message),
+                    resources.getString(R.string.backup_error, message),
                     Toast.LENGTH_LONG,
                 ).show()
             }
@@ -138,13 +133,13 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel(), updateViewMod
         when (manualUpdateResult) {
             UpdateViewModel.ManualResult.UpToDate -> Toast.makeText(
                 context,
-                context.getString(R.string.update_up_to_date),
+                resources.getString(R.string.update_up_to_date),
                 Toast.LENGTH_SHORT,
             ).show()
 
             UpdateViewModel.ManualResult.Unreachable -> Toast.makeText(
                 context,
-                context.getString(R.string.update_check_failed),
+                resources.getString(R.string.update_check_failed),
                 Toast.LENGTH_SHORT,
             ).show()
 
@@ -153,7 +148,7 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel(), updateViewMod
         updateViewModel.manualResultShown()
     }
 
-    Scaffold(
+    AppScaffold(
         modifier = Modifier
             .nestedScroll(scrollBehavior.nestedScrollConnection)
             .fillMaxSize(),
@@ -183,6 +178,8 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel(), updateViewMod
             showTimeDialog = showTimeDialog,
             onShowTimeDialogChange = { showTimeDialog = it },
             showRestartDialog = showRestartDialog,
+            restoreMissingPhotos = restoreMissingPhotos,
+            cancelRestore = { viewModel.cancelPendingRestore { showRestartDialog = false } },
             onPendingImportUriChange = { pendingImportUri = it },
             restartApp = { restartApp(context) },
             contentPadding = padding,
@@ -191,8 +188,7 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel(), updateViewMod
 }
 
 /**
- * Перезапуск процесса: импортированные базу и фото должен с чистого листа
- * открыть Room, а текущий процесс держит старые файлы открытыми.
+ * Подготовленную копию устанавливает Application до открытия Room.
  */
 private fun restartApp(context: Context) {
     val intent = context.packageManager

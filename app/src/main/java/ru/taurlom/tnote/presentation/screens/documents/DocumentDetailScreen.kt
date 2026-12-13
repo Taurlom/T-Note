@@ -15,7 +15,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -35,6 +34,7 @@ import androidx.core.net.toUri
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ru.taurlom.tnote.R
+import ru.taurlom.tnote.presentation.components.AppScaffold
 import ru.taurlom.tnote.presentation.components.AppTopBar
 import ru.taurlom.tnote.presentation.components.ConfirmDeleteDialog
 import ru.taurlom.tnote.presentation.components.PhotoGalleryDialog
@@ -54,7 +54,7 @@ fun DocumentDetailScreen(onBackClick: () -> Unit, viewModel: DocumentDetailViewM
     var galleryIndex by rememberSaveable { mutableStateOf<Int?>(null) }
     var photoVersion by remember { mutableIntStateOf(0) }
 
-    Scaffold(
+    AppScaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             AppTopBar(
@@ -91,7 +91,7 @@ fun DocumentDetailScreen(onBackClick: () -> Unit, viewModel: DocumentDetailViewM
                         .padding(padding),
                 )
             }
-            return@Scaffold
+            return@AppScaffold
         }
 
         Column(

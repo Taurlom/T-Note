@@ -1,6 +1,5 @@
 package ru.taurlom.tnote.presentation.components
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -14,7 +13,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
@@ -25,6 +23,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import ru.taurlom.tnote.R
 import ru.taurlom.tnote.domain.model.Task
+import ru.taurlom.tnote.domain.model.ThemeKind
 import ru.taurlom.tnote.presentation.theme.AppTheme
 import ru.taurlom.tnote.presentation.theme.TNoteTheme
 
@@ -45,8 +44,7 @@ fun TaskItem(task: Task, onToggleCompletion: () -> Unit, onEdit: () -> Unit, onD
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(MaterialTheme.shapes.small)
-            .background(MaterialTheme.colorScheme.surface)
+            .listItemSurface()
             .clickable(onClick = ::toggleWithHaptic)
             .padding(horizontal = 8.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -132,5 +130,21 @@ private fun TaskItemCompletedPreview() {
             onEdit = {},
             onDelete = {},
         )
+    }
+}
+
+@Preview(showBackground = true, name = "Атлас — задачи", widthDp = 360)
+@Composable
+private fun AtlasTaskItemsPreview() {
+    TNoteTheme(theme = ThemeKind.ATLAS) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            TaskItem(task = previewTask, onToggleCompletion = {}, onEdit = {}, onDelete = {})
+            TaskItem(
+                task = previewTask.copy(isCompleted = true, description = ""),
+                onToggleCompletion = {},
+                onEdit = {},
+                onDelete = {},
+            )
+        }
     }
 }

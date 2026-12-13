@@ -18,6 +18,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import ru.taurlom.tnote.R
 import ru.taurlom.tnote.presentation.theme.AppTheme
+import ru.taurlom.tnote.presentation.theme.LocalAntiqueAtlas
 import ru.taurlom.tnote.presentation.theme.TNoteTheme
 
 /**
@@ -44,7 +45,7 @@ fun AppCheckbox(
         colors = if (onDarkBackground) {
             CheckboxDefaults.colors(
                 checkedColor = scheme.secondary,
-                checkmarkColor = scheme.primary,
+                checkmarkColor = if (LocalAntiqueAtlas.current) scheme.onSecondary else scheme.primary,
                 uncheckedColor = scheme.secondary,
             )
         } else {

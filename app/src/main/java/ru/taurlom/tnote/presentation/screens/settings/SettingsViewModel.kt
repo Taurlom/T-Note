@@ -7,6 +7,7 @@ import androidx.core.os.LocaleListCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -229,10 +230,16 @@ class SettingsViewModel @Inject constructor(
             runBackup {
                 val summary = backupRepository.importBackup(source)
                 BackupResult.Imported(
-                    photos = summary.photos,
                     missing = summary.missingPhotos.size,
                 )
             }
+        }
+    }
+
+    fun cancelPendingRestore(onCancelled: () -> Unit) {
+        launchCatching {
+            backupRepository.cancelPendingRestore()
+            onCancelled()
         }
     }
 
@@ -247,6 +254,8 @@ class SettingsViewModel @Inject constructor(
                 } else {
                     _pendingImport.value = description
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 // Отказ чтения (SAF отозвал доступ и т.п.) — не «не копия»:
                 // показываем честную причину, как у остальных операций.
@@ -260,9 +269,13 @@ class SettingsViewModel @Inject constructor(
     }
 
     private suspend fun runBackup(success: (suspend () -> BackupResult)) {
+        if (backupStatus.value.isBusy) return
         backupStatus.value = BackupStatus(isBusy = true)
         backupStatus.value = try {
             BackupStatus(result = success())
+        } catch (e: CancellationException) {
+            backupStatus.value = BackupStatus()
+            throw e
         } catch (e: Exception) {
             BackupStatus(result = failure(e))
         }

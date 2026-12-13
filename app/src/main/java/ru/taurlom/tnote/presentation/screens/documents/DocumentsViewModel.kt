@@ -10,6 +10,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
+import ru.taurlom.tnote.domain.model.Document
+import ru.taurlom.tnote.domain.repository.PhotoCopyException
 import ru.taurlom.tnote.domain.usecase.document.AddDocumentUseCase
 import ru.taurlom.tnote.domain.usecase.document.DeleteDocumentUseCase
 import ru.taurlom.tnote.domain.usecase.document.GetDocumentsUseCase
@@ -44,28 +46,6 @@ class DocumentsViewModel @Inject constructor(
 
     fun onEvent(event: DocumentsEvent) {
         when (event) {
-            is DocumentsEvent.OnAddDocument -> {
-                launchCatching {
-                    // createdAt, позицию (по базе, не по снапшоту UI) и пути
-                    // новых фото заполнит AddDocumentUseCase.
-                    addDocumentUseCase(
-                        document = event.document,
-                        // Domain работает с URI строками, не зная android.net.Uri.
-                        photoUris = event.photoUris.map(Uri::toString),
-                    )
-                }
-            }
-
-            is DocumentsEvent.OnEditDocument -> {
-                launchCatching {
-                    updateDocumentUseCase(
-                        document = event.document,
-                        newPhotoUris = event.newPhotoUris.map(Uri::toString),
-                        removedPhotoPaths = event.removedPhotoPaths,
-                    )
-                }
-            }
-
             is DocumentsEvent.OnDeleteDocument -> {
                 launchCatching {
                     deleteDocumentUseCase(event.document)
@@ -81,6 +61,35 @@ class DocumentsViewModel @Inject constructor(
                     )
                 }
             }
+        }
+    }
+
+    fun clearAttachmentError() {
+        _uiState.update { it.copy(attachmentCopyFailed = false) }
+    }
+
+    fun saveResultShown() {
+        _uiState.update { it.copy(saveSucceeded = false) }
+    }
+
+    fun save(document: Document, photoUris: List<Uri>, removedPhotoPaths: List<String>) {
+        if (_uiState.value.isSaving) return
+        _uiState.update { it.copy(isSaving = true, attachmentCopyFailed = false) }
+        launchCatching {
+            try {
+                val sources = photoUris.map(Uri::toString)
+                if (document.id == 0L) {
+                    addDocumentUseCase(document, sources)
+                } else {
+                    updateDocumentUseCase(document, sources, removedPhotoPaths)
+                }
+            } catch (_: PhotoCopyException) {
+                _uiState.update { it.copy(attachmentCopyFailed = true) }
+                return@launchCatching
+            } finally {
+                _uiState.update { it.copy(isSaving = false) }
+            }
+            _uiState.update { it.copy(saveSucceeded = true) }
         }
     }
 }

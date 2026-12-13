@@ -18,6 +18,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -95,6 +96,7 @@ fun TaskInputDialog(
     var description by rememberSaveable { mutableStateOf(descriptionInitial) }
     var targetCategoryId by rememberSaveable { mutableLongStateOf(0L) }
     val context = LocalContext.current
+    val resources = LocalResources.current
 
     AppDialog(
         title = dialogTitle,
@@ -135,7 +137,7 @@ fun TaskInputDialog(
                         onCopyTo(target.id, title, description)
                         Toast.makeText(
                             context,
-                            context.getString(R.string.task_copied, target.name),
+                            resources.getString(R.string.task_copied, target.name),
                             Toast.LENGTH_SHORT,
                         ).show()
                     },

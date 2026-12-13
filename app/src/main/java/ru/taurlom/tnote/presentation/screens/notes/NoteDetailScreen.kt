@@ -8,9 +8,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.contextmenu.provider.LocalTextContextMenuToolbarProvider
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -29,7 +32,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -38,7 +40,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -58,6 +59,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -72,6 +74,7 @@ import com.mohamedrejeb.richeditor.model.RichTextState
 import com.mohamedrejeb.richeditor.model.rememberRichTextState
 import com.mohamedrejeb.richeditor.ui.BasicRichText
 import com.mohamedrejeb.richeditor.ui.material3.OutlinedRichTextEditor
+import com.mohamedrejeb.richeditor.ui.material3.RichTextEditor
 import com.mohamedrejeb.richeditor.ui.material3.RichTextEditorDefaults
 import kotlinx.coroutines.launch
 import ru.taurlom.tnote.R
@@ -79,6 +82,7 @@ import ru.taurlom.tnote.domain.util.NoteImageRefs
 import ru.taurlom.tnote.domain.util.NoteTags
 import ru.taurlom.tnote.presentation.components.AppButton
 import ru.taurlom.tnote.presentation.components.AppDialog
+import ru.taurlom.tnote.presentation.components.AppScaffold
 import ru.taurlom.tnote.presentation.components.AppTextField
 import ru.taurlom.tnote.presentation.components.AppTopBar
 import ru.taurlom.tnote.presentation.components.ConfirmDeleteDialog
@@ -86,7 +90,12 @@ import ru.taurlom.tnote.presentation.components.PhotoGalleryDialog
 import ru.taurlom.tnote.presentation.components.RemovablePhotoTile
 import ru.taurlom.tnote.presentation.components.TagBadges
 import ru.taurlom.tnote.presentation.components.ZoomableImage
+import ru.taurlom.tnote.presentation.theme.AntiqueAtlasDivider
+import ru.taurlom.tnote.presentation.theme.AntiqueLine
+import ru.taurlom.tnote.presentation.theme.AntiquePaperShape
 import ru.taurlom.tnote.presentation.theme.AppTheme
+import ru.taurlom.tnote.presentation.theme.LocalAntiqueAtlas
+import ru.taurlom.tnote.presentation.theme.antiqueFieldPaper
 import ru.taurlom.tnote.presentation.util.Markdown
 import ru.taurlom.tnote.presentation.util.noteImageModel
 import ru.taurlom.tnote.presentation.util.shareNote
@@ -139,7 +148,7 @@ fun NoteDetailScreen(onBackClick: () -> Unit, viewModel: NoteDetailViewModel = h
     // сохраняет ввод как есть.
     var editTags by rememberSaveable { mutableStateOf("") }
     // Uri — Parcelable, поэтому список тоже переживает пересоздание.
-    val pendingPhotoUris = rememberSaveable { mutableStateListOf<Uri>() }
+    var pendingPhotoUris by rememberSaveable { mutableStateOf(arrayListOf<Uri>()) }
     var editBuffersLoaded by rememberSaveable { mutableStateOf(false) }
     // Выделение на момент открытия диалога ссылки: диалог забирает фокус,
     // и на части устройств выделение схлопывается — перед вставкой ссылки
@@ -164,7 +173,7 @@ fun NoteDetailScreen(onBackClick: () -> Unit, viewModel: NoteDetailViewModel = h
                     NoteImageRefs.withAppendedMissing(note?.content.orEmpty(), note?.photoPaths.orEmpty()),
                 ),
             )
-            pendingPhotoUris.clear()
+            pendingPhotoUris = arrayListOf()
             editBuffersLoaded = true
         } else if (!uiState.isEditing) {
             editBuffersLoaded = false
@@ -174,7 +183,9 @@ fun NoteDetailScreen(onBackClick: () -> Unit, viewModel: NoteDetailViewModel = h
     // Системный «назад»: из редактора существующей заметки — сначала выход
     // в просмотр без сохранения, из новой — закрытие экрана.
     BackHandler(enabled = uiState.isEditing) {
-        if (viewModel.isNew) onBackClick() else viewModel.stopEditing()
+        if (!uiState.isSaving) {
+            if (viewModel.isNew) onBackClick() else viewModel.stopEditing()
+        }
     }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
@@ -182,7 +193,7 @@ fun NoteDetailScreen(onBackClick: () -> Unit, viewModel: NoteDetailViewModel = h
     ) { uris ->
         val slots = MAX_NOTE_PHOTOS - NoteImageRefs.extractAll(editorState.toMarkdown()).size
         val accepted = uris.take(slots.coerceAtLeast(0))
-        pendingPhotoUris += accepted
+        pendingPhotoUris = ArrayList(pendingPhotoUris + accepted)
         // Каждое фото — отдельным абзацем после курсора: картинки не слипаются
         // в одну строку и удаляются атомарно в редакторе. Пустые <p> по краям —
         // якоря разбивки: без них insertParagraphs библиотеки вклеивает <img>
@@ -212,7 +223,7 @@ fun NoteDetailScreen(onBackClick: () -> Unit, viewModel: NoteDetailViewModel = h
         }
     }
 
-    Scaffold(
+    AppScaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             AppTopBar(
@@ -226,6 +237,7 @@ fun NoteDetailScreen(onBackClick: () -> Unit, viewModel: NoteDetailViewModel = h
                 scrollBehavior = scrollBehavior,
                 navigationIcon = {
                     IconButton(
+                        enabled = !uiState.isSaving,
                         onClick = {
                             if (uiState.isEditing && !viewModel.isNew) {
                                 viewModel.stopEditing()
@@ -300,10 +312,12 @@ fun NoteDetailScreen(onBackClick: () -> Unit, viewModel: NoteDetailViewModel = h
                         label = stringResource(R.string.note_title_label),
                         singleLine = true,
                         required = true,
+                        enabled = !uiState.isSaving,
                         onDarkBackground = true,
                         modifier = Modifier.weight(1f),
                     )
                     IconButton(
+                        enabled = !uiState.isSaving,
                         onClick = {
                             photoPickerLauncher.launch(
                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
@@ -322,26 +336,58 @@ fun NoteDetailScreen(onBackClick: () -> Unit, viewModel: NoteDetailViewModel = h
                 // Box-якоря над границами выделения.
                 var editorAnchor by remember { mutableStateOf<LayoutCoordinates?>(null) }
                 val editorInteractions = remember { MutableInteractionSource() }
+                val editorFocused by editorInteractions.collectIsFocusedAsState()
                 Box(modifier = Modifier.onGloballyPositioned { editorAnchor = it }) {
                     CompositionLocalProvider(
                         LocalTextContextMenuToolbarProvider provides toolbarProvider,
                     ) {
-                        OutlinedRichTextEditor(
-                            state = editorState,
-                            modifier = Modifier.fillMaxWidth(),
-                            interactionSource = editorInteractions,
-                            label = { Text(stringResource(R.string.note_content_label)) },
-                            minLines = 10,
-                            // Палитра как у AppTextField на фоне экрана (appTextFieldColorsOnDark).
-                            colors = RichTextEditorDefaults.outlinedRichTextEditorColors(
-                                textColor = AppTheme.colors.fieldOnDarkContent,
-                                cursorColor = AppTheme.colors.fieldOnDarkContent,
-                                focusedBorderColor = AppTheme.colors.fieldOnDarkContent,
-                                unfocusedBorderColor = AppTheme.colors.fieldOnDarkBorder,
-                                focusedLabelColor = AppTheme.colors.fieldOnDarkContent,
-                                unfocusedLabelColor = AppTheme.colors.fieldOnDarkBorder,
-                            ),
-                        )
+                        if (LocalAntiqueAtlas.current) {
+                            RichTextEditor(
+                                state = editorState,
+                                enabled = !uiState.isSaving,
+                                modifier = Modifier.fillMaxWidth().antiqueFieldPaper(
+                                    focused = editorFocused,
+                                    showCompass = true,
+                                ),
+                                interactionSource = editorInteractions,
+                                label = {
+                                    Text(
+                                        stringResource(R.string.note_content_label),
+                                        fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+                                        fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
+                                    )
+                                },
+                                minLines = 10,
+                                colors = RichTextEditorDefaults.richTextEditorColors(
+                                    containerColor = Color.Transparent,
+                                    textColor = AppTheme.colors.fieldContent,
+                                    cursorColor = AppTheme.colors.fieldBorder,
+                                    focusedLabelColor = AppTheme.colors.fieldBorder,
+                                    unfocusedLabelColor = AppTheme.colors.fieldContent,
+                                    focusedIndicatorColor = Color.Transparent,
+                                    unfocusedIndicatorColor = Color.Transparent,
+                                    disabledIndicatorColor = Color.Transparent,
+                                ),
+                            )
+                        } else {
+                            OutlinedRichTextEditor(
+                                state = editorState,
+                                enabled = !uiState.isSaving,
+                                modifier = Modifier.fillMaxWidth(),
+                                interactionSource = editorInteractions,
+                                label = { Text(stringResource(R.string.note_content_label)) },
+                                minLines = 10,
+                                // Палитра как у AppTextField на фоне экрана (appTextFieldColorsOnDark).
+                                colors = RichTextEditorDefaults.outlinedRichTextEditorColors(
+                                    textColor = AppTheme.colors.fieldOnDarkContent,
+                                    cursorColor = AppTheme.colors.fieldOnDarkContent,
+                                    focusedBorderColor = AppTheme.colors.fieldOnDarkContent,
+                                    unfocusedBorderColor = AppTheme.colors.fieldOnDarkBorder,
+                                    focusedLabelColor = AppTheme.colors.fieldOnDarkContent,
+                                    unfocusedLabelColor = AppTheme.colors.fieldOnDarkBorder,
+                                ),
+                            )
+                        }
                     }
                     NoteSelectionToolbar(
                         provider = toolbarProvider,
@@ -386,11 +432,14 @@ fun NoteDetailScreen(onBackClick: () -> Unit, viewModel: NoteDetailViewModel = h
                         editorImageRefs.forEachIndexed { index, ref ->
                             RemovablePhotoTile(
                                 model = noteImageModel(context, ref),
-                                onRemove = { removeImageAt(editorState, index) },
+                                onRemove = { if (!uiState.isSaving) removeImageAt(editorState, index) },
                                 modifier = Modifier.clickable { editPreviewIndex = index },
                             )
                         }
                     }
+                }
+                if (uiState.attachmentCopyFailed) {
+                    Text(stringResource(R.string.attachment_copy_failed), color = AppTheme.colors.errorAccent)
                 }
                 // Теги — отдельным полем «через запятую», как в просмотре
                 // бейджи внизу: метаданные не мешают тексту редактора.
@@ -400,6 +449,7 @@ fun NoteDetailScreen(onBackClick: () -> Unit, viewModel: NoteDetailViewModel = h
                     label = stringResource(R.string.note_tags_label),
                     placeholder = stringResource(R.string.note_tags_hint),
                     singleLine = true,
+                    enabled = !uiState.isSaving,
                     onDarkBackground = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -410,17 +460,22 @@ fun NoteDetailScreen(onBackClick: () -> Unit, viewModel: NoteDetailViewModel = h
                 // дописываются маркерами в конец, после первого сохранения
                 // их позиции зафиксированы в тексте.
                 val displayContent = NoteImageRefs.withAppendedMissing(note.content, note.photoPaths)
+                val atlas = LocalAntiqueAtlas.current
+                val page = if (atlas) {
+                    Modifier.padding(horizontal = 10.dp, vertical = 10.dp)
+                        .atlasNotePaper()
+                        .padding(horizontal = 20.dp, vertical = 18.dp)
+                } else {
+                    Modifier.padding(16.dp)
+                }
                 Column(
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                     modifier = Modifier
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState())
                         .padding(padding)
-                        .padding(16.dp),
+                        .then(page),
                 ) {
-                    // Текст просмотра — прямо на основном фоне темы, без
-                    // светлой «карточки»: шрифт — контрастный цвет темы
-                    // (в тёмных темах светлый, в светлой — тёмный).
                     // Выделяется и копируется (SelectionContainer); тап по
                     // ссылке/фото — в их обработчики.
                     if (displayContent.isNotBlank()) {
@@ -428,19 +483,38 @@ fun NoteDetailScreen(onBackClick: () -> Unit, viewModel: NoteDetailViewModel = h
                             NoteRichText(
                                 content = displayContent,
                                 onImageClick = { galleryIndex = it },
+                                atlas = atlas,
                             )
                         }
                     }
                     // Теги — бейджами под текстом (в редакторе — поле
                     // «через запятую»); тап по ним ничего не запускает,
                     // поиск по тегу — из списка заметок (#тег).
+                    if (atlas && displayContent.isNotBlank()) AntiqueAtlasDivider()
                     TagBadges(tags = note.tags)
-                    Text(
-                        text = stringResource(R.string.created_at, note.createdAt.formatDate()),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(modifier = Modifier.height(16.dp))
+                    val date = stringResource(R.string.created_at, note.createdAt.formatDate())
+                    if (atlas) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_calendar_month),
+                                contentDescription = null,
+                                tint = AppTheme.colors.actionIcon,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(date, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                        }
+                        AtlasNoteEndpiece()
+                    } else {
+                        Text(
+                            text = date,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(modifier = Modifier.height(16.dp))
+                    }
                 }
             }
 
@@ -579,7 +653,7 @@ fun NoteDetailScreen(onBackClick: () -> Unit, viewModel: NoteDetailViewModel = h
  */
 @OptIn(ExperimentalRichTextApi::class)
 @Composable
-private fun NoteRichText(content: String, onImageClick: (Int) -> Unit) {
+private fun NoteRichText(content: String, onImageClick: (Int) -> Unit, atlas: Boolean) {
     val context = LocalContext.current
     val imagePaths = remember(content) { NoteImageRefs.extractAll(content) }
     val imageLoader = remember(context, imagePaths) {
@@ -605,12 +679,18 @@ private fun NoteRichText(content: String, onImageClick: (Int) -> Unit) {
                 // картинку, без ожидания смены intrinsicSize у грузящегося.
                 val success = painter.state as? AsyncImagePainter.State.Success ?: return null
                 val index = imagePaths.indexOf(path)
+                val frame = if (atlas) {
+                    Modifier.clip(AntiquePaperShape)
+                        .border(2.dp, AntiqueLine.copy(alpha = 0.65f), AntiquePaperShape)
+                } else {
+                    Modifier.clip(MaterialTheme.shapes.medium)
+                }
                 return ImageData(
                     painter = success.painter,
                     contentDescription = stringResource(R.string.note_photo),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(MaterialTheme.shapes.medium)
+                        .then(frame)
                         .clickable(enabled = index >= 0) { onImageClick(index) },
                 )
             }
@@ -634,10 +714,16 @@ private fun NoteRichText(content: String, onImageClick: (Int) -> Unit) {
         }
     }
     CompositionLocalProvider(LocalUriHandler provides uriHandler) {
+        // Respect the selected reading font and Android font scaling.
+        val style = MaterialTheme.typography.bodyLarge
         BasicRichText(
             state = state,
             modifier = Modifier.fillMaxWidth(),
-            style = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onBackground),
+            style = if (atlas) {
+                style.copy(color = MaterialTheme.colorScheme.onSurface, fontSize = 17.sp, lineHeight = 26.sp)
+            } else {
+                style.copy(color = MaterialTheme.colorScheme.onBackground)
+            },
             imageLoader = imageLoader,
         )
     }

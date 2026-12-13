@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape>
+            <corners android:radius="18dp" />
+            <solid android:color="#F0D3A5" />
+            <stroke android:width="1dp" android:color="#88623A" />
+        </shape>
+    </item>
+    <item android:left="2dp" android:top="2dp" android:right="2dp" android:bottom="2dp">
+        <bitmap android:src="@drawable/antique_atlas_widget_paper" android:gravity="fill" />
+    </item>
+    <item android:left="5dp" android:top="5dp" android:right="5dp" android:bottom="5dp">
+        <shape>
+            <corners android:radius="13dp" />
+            <stroke android:width="1dp" android:color="#9988623A" />
+        </shape>
+    </item>
+</layer-list>

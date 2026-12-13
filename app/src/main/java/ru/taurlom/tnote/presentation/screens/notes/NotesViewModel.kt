@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import ru.taurlom.tnote.domain.model.Note
 import ru.taurlom.tnote.domain.repository.NoteShareRepository
+import ru.taurlom.tnote.domain.repository.PhotoCopyException
 import ru.taurlom.tnote.domain.usecase.note.AddNoteUseCase
 import ru.taurlom.tnote.domain.usecase.note.DeleteNoteUseCase
 import ru.taurlom.tnote.domain.usecase.note.GetNotesUseCase
@@ -129,11 +130,11 @@ class NotesViewModel @Inject constructor(
                             saveFeedback = NotesFeedback.Saved(shared.title),
                         )
                     }
-                }.onFailure {
+                }.onFailure { failure ->
                     _uiState.update {
                         it.copy(
-                            incomingSharedNote = null,
-                            saveFeedback = NotesFeedback.Failed,
+                            incomingSharedNote = if (failure is PhotoCopyException) shared else null,
+                            saveFeedback = if (failure is PhotoCopyException) NotesFeedback.AttachmentFailed else NotesFeedback.Failed,
                         )
                     }
                 }

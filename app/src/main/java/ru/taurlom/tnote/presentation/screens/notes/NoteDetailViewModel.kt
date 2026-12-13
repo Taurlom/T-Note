@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import ru.taurlom.tnote.domain.model.Note
 import ru.taurlom.tnote.domain.repository.NoteShareRepository
+import ru.taurlom.tnote.domain.repository.PhotoCopyException
 import ru.taurlom.tnote.domain.usecase.note.AddNoteUseCase
 import ru.taurlom.tnote.domain.usecase.note.DeleteNoteUseCase
 import ru.taurlom.tnote.domain.usecase.note.GetNoteByIdUseCase
@@ -28,6 +29,7 @@ data class NoteDetailUiState(
     // Защита от двойного тапа по «Сохранить»/«Удалить» до того, как UI
     // успеет отреагировать на первое нажатие.
     val isSaving: Boolean = false,
+    val attachmentCopyFailed: Boolean = false,
     val isDeleting: Boolean = false,
 )
 
@@ -66,7 +68,9 @@ class NoteDetailViewModel @Inject constructor(
 
     fun startEditing() = _uiState.update { it.copy(isEditing = true) }
 
-    fun stopEditing() = _uiState.update { it.copy(isEditing = false) }
+    fun stopEditing() {
+        _uiState.update { it.copy(isEditing = false, attachmentCopyFailed = false) }
+    }
 
     /**
      * Файл `.tnote` текущей заметки для «Поделиться файлом».
@@ -97,7 +101,7 @@ class NoteDetailViewModel @Inject constructor(
         // Двойной тап до перекомпозиции: второй вызов видит isSaving = true
         // и выходит, иначе оба увидят note == null и добавят заметку дважды.
         if (_uiState.value.isSaving) return
-        _uiState.update { it.copy(isSaving = true) }
+        _uiState.update { it.copy(isSaving = true, attachmentCopyFailed = false) }
         launchCatching {
             // Domain работает с URI строками, не зная android.net.Uri.
             val uriStrings = newPhotoUris.map(Uri::toString)
@@ -114,6 +118,9 @@ class NoteDetailViewModel @Inject constructor(
                         newPhotoUris = uriStrings,
                     )
                 }
+            } catch (_: PhotoCopyException) {
+                _uiState.update { it.copy(attachmentCopyFailed = true) }
+                return@launchCatching
             } finally {
                 // Даже при отказе флаг снимаем: иначе «Сохранить» осталось
                 // бы заблокированным до ухода с экрана, повторить попытку

@@ -35,6 +35,9 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest
 
+      - name: Android Lint
+        run: ./gradlew --no-daemon :app:lintDebug
+
       # Release-сборка без подписи (keystore.properties в CI нет): R8 и
       # shrinkResources должны ломаться здесь, а не в релизном пайплайне.
       - name: Assemble release (unsigned)

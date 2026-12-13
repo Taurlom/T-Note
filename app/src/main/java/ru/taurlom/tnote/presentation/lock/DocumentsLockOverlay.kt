@@ -18,6 +18,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import ru.taurlom.tnote.R
 import ru.taurlom.tnote.presentation.components.AppButton
+import ru.taurlom.tnote.presentation.theme.LocalAntiqueAtlas
+import ru.taurlom.tnote.presentation.theme.antiqueMap
 
 /**
  * Заглушка защищённого раздела «Документы»: вместо содержимого — замок
@@ -35,8 +37,9 @@ fun DocumentsLockOverlay(onUnlocked: () -> Unit) {
         modifier = Modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background,
     ) {
+        val atlas = LocalAntiqueAtlas.current
         Column(
-            modifier = Modifier.fillMaxSize(),
+            modifier = if (atlas) Modifier.fillMaxSize().antiqueMap(showShip = false) else Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {

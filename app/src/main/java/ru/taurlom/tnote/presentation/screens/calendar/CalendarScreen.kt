@@ -2,6 +2,7 @@ package ru.taurlom.tnote.presentation.screens.calendar
 
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -24,7 +25,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -36,14 +36,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -54,9 +62,15 @@ import ru.taurlom.tnote.domain.model.EventIcon
 import ru.taurlom.tnote.domain.model.ScheduledEvent
 import ru.taurlom.tnote.domain.model.ScheduledEventType
 import ru.taurlom.tnote.domain.repository.CaldavSyncException
+import ru.taurlom.tnote.presentation.components.AppScaffold
 import ru.taurlom.tnote.presentation.components.AppTabs
 import ru.taurlom.tnote.presentation.components.SectionTopBar
+import ru.taurlom.tnote.presentation.components.listItemSurface
 import ru.taurlom.tnote.presentation.theme.AppTheme
+import ru.taurlom.tnote.presentation.theme.AntiqueInk
+import ru.taurlom.tnote.presentation.theme.AntiqueLine
+import ru.taurlom.tnote.presentation.theme.LocalAntiqueAtlas
+import ru.taurlom.tnote.presentation.theme.antiqueFieldPaper
 import ru.taurlom.tnote.presentation.util.eventTimeLabel
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -71,6 +85,7 @@ fun CalendarScreen(showBrandHeader: Boolean, viewModel: CalendarViewModel = hilt
     var selectedDate by remember { mutableStateOf<CalendarDate?>(null) }
     val scrollState = rememberScrollState()
     val locale = LocalConfiguration.current.locales[0]
+    val atlasMonth = LocalAntiqueAtlas.current && uiState.mode == CalendarViewMode.MONTH
 
     // Итог кнопки ⇄ в шапке — тост, как у «Обновить» в настройках.
     CaldavSyncResultToast(viewModel)
@@ -78,7 +93,7 @@ fun CalendarScreen(showBrandHeader: Boolean, viewModel: CalendarViewModel = hilt
     // Дистанция вертикального свайпа, после которой меняется период.
     val swipeDistancePx = with(LocalDensity.current) { 96.dp.toPx() }
 
-    Scaffold(
+    AppScaffold(
         modifier = Modifier.fillMaxSize(),
         // Нижний бар рендерится под пейджером разделов (MainTabsScreen).
         contentWindowInsets = WindowInsets(0.dp, 0.dp, 0.dp, 0.dp),
@@ -139,48 +154,58 @@ fun CalendarScreen(showBrandHeader: Boolean, viewModel: CalendarViewModel = hilt
                 viewModel.onEvent(CalendarEvent.ChangeMode(mode))
             }
 
-            CalendarHeader(
-                state = uiState,
-                locale = locale,
-                onPrevious = { viewModel.onEvent(CalendarEvent.ShiftPeriod(-1)) },
-                onNext = { viewModel.onEvent(CalendarEvent.ShiftPeriod(1)) },
-            )
+            Column(
+                modifier = if (atlasMonth) {
+                    Modifier.fillMaxWidth().antiqueFieldPaper().padding(horizontal = 8.dp, vertical = 10.dp)
+                } else {
+                    Modifier.fillMaxWidth()
+                },
+                verticalArrangement = Arrangement.spacedBy(if (atlasMonth) 0.dp else 8.dp),
+            ) {
+                CalendarHeader(
+                    state = uiState,
+                    locale = locale,
+                    onPrevious = { viewModel.onEvent(CalendarEvent.ShiftPeriod(-1)) },
+                    onNext = { viewModel.onEvent(CalendarEvent.ShiftPeriod(1)) },
+                )
 
-            when (uiState.mode) {
-                CalendarViewMode.MONTH -> {
-                    WeekDayLabels()
-                    CalendarGrid(
-                        yearMonth = uiState.yearMonth,
-                        notes = uiState.notes,
-                        events = uiState.events,
-                        weekendDates = uiState.weekendDates,
-                        onDayClick = { selectedDate = it },
-                    )
-                }
+                when (uiState.mode) {
+                    CalendarViewMode.MONTH -> {
+                        WeekDayLabels()
+                        CalendarGrid(
+                            yearMonth = uiState.yearMonth,
+                            notes = uiState.notes,
+                            events = uiState.events,
+                            weekendDates = uiState.weekendDates,
+                            onDayClick = { selectedDate = it },
+                        )
+                        if (atlasMonth) AtlasCalendarEndpiece()
+                    }
 
-                CalendarViewMode.WEEK -> {
-                    val dates = visibleDates(uiState)
-                    WeekGrid(
-                        dates = dates,
-                        notes = uiState.notes,
-                        events = uiState.events,
-                        weekendDates = uiState.weekendDates,
-                        onDayClick = { selectedDate = it },
-                    )
-                    EventsSection(
-                        title = stringResource(R.string.calendar_week_events),
-                        days = dates.map { it to uiState.events[it.toString()].orEmpty() },
-                        notes = uiState.notes,
-                    )
-                }
+                    CalendarViewMode.WEEK -> {
+                        val dates = visibleDates(uiState)
+                        WeekGrid(
+                            dates = dates,
+                            notes = uiState.notes,
+                            events = uiState.events,
+                            weekendDates = uiState.weekendDates,
+                            onDayClick = { selectedDate = it },
+                        )
+                        EventsSection(
+                            title = stringResource(R.string.calendar_week_events),
+                            days = dates.map { it to uiState.events[it.toString()].orEmpty() },
+                            notes = uiState.notes,
+                        )
+                    }
 
-                CalendarViewMode.DAY -> {
-                    val day = uiState.anchorDate
-                    EventsSection(
-                        title = stringResource(R.string.calendar_day_events),
-                        days = listOf(day to uiState.events[day.toString()].orEmpty()),
-                        notes = uiState.notes,
-                    )
+                    CalendarViewMode.DAY -> {
+                        val day = uiState.anchorDate
+                        EventsSection(
+                            title = stringResource(R.string.calendar_day_events),
+                            days = listOf(day to uiState.events[day.toString()].orEmpty()),
+                            notes = uiState.notes,
+                        )
+                    }
                 }
             }
         }
@@ -221,9 +246,10 @@ private fun CaldavSyncResultToast(viewModel: CalendarViewModel) {
     val result by viewModel.caldavResult.collectAsStateWithLifecycle()
     val error by viewModel.caldavError.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val resources = LocalResources.current
     LaunchedEffect(result, error) {
         val text = when {
-            result != null -> context.getString(
+            result != null -> resources.getString(
                 R.string.sync_result,
                 result?.added ?: 0,
                 result?.updated ?: 0,
@@ -231,11 +257,11 @@ private fun CaldavSyncResultToast(viewModel: CalendarViewModel) {
                 result?.pushed ?: 0,
             )
 
-            error is CaldavSyncException.Network -> context.getString(R.string.sync_error_network)
+            error is CaldavSyncException.Network -> resources.getString(R.string.sync_error_network)
 
-            error is CaldavSyncException.Auth -> context.getString(R.string.sync_error_auth)
+            error is CaldavSyncException.Auth -> resources.getString(R.string.sync_error_auth)
 
-            error != null -> context.getString(R.string.sync_error_other, error?.message ?: "")
+            error != null -> resources.getString(R.string.sync_error_other, error?.message ?: "")
 
             else -> null
         }
@@ -257,7 +283,11 @@ private fun CalendarModeTabs(mode: CalendarViewMode, onModeChange: (CalendarView
         ),
         selectedTab = mode.ordinal,
         onSelect = { onModeChange(modes[it]) },
-        modifier = Modifier.fillMaxWidth(),
+        modifier = if (LocalAntiqueAtlas.current) {
+            Modifier.fillMaxWidth().antiqueFieldPaper().padding(horizontal = 8.dp, vertical = 4.dp)
+        } else {
+            Modifier.fillMaxWidth()
+        },
     )
 }
 
@@ -288,6 +318,8 @@ private fun CalendarHeader(state: CalendarUiState, locale: Locale, onPrevious: (
         Text(
             text = title,
             style = MaterialTheme.typography.headlineSmall,
+            fontFamily = if (LocalAntiqueAtlas.current) FontFamily.Serif else null,
+            fontWeight = if (LocalAntiqueAtlas.current) FontWeight.SemiBold else null,
             color = AppTheme.colors.calendarHeader,
         )
         IconButton(onClick = onNext, modifier = Modifier.size(40.dp)) {
@@ -312,16 +344,79 @@ private fun WeekDayLabels() {
         stringResource(R.string.weekday_sat),
         stringResource(R.string.weekday_sun),
     )
-    Row(modifier = Modifier.fillMaxWidth()) {
+    val atlas = LocalAntiqueAtlas.current
+    Row(
+        modifier = Modifier.fillMaxWidth().then(
+            if (atlas) Modifier.background(AntiqueLine.copy(alpha = 0.09f)).padding(vertical = 8.dp) else Modifier,
+        ),
+    ) {
         weekDays.forEach { day ->
             Text(
                 text = day,
                 style = MaterialTheme.typography.labelLarge,
+                fontFamily = if (atlas) FontFamily.Serif else null,
                 color = AppTheme.colors.calendarWeekdayLabel,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.weight(1f),
             )
         }
+    }
+}
+
+/** Printed rules live behind the cells, so event markers and touch targets stay native. */
+private fun Modifier.atlasCalendarGrid(rows: Int): Modifier = drawWithCache {
+    val ink = AntiqueLine.copy(alpha = 0.26f)
+    onDrawBehind {
+        for (column in 0..7) {
+            val x = size.width * column / 7f
+            drawLine(ink, Offset(x, 0f), Offset(x, size.height), strokeWidth = 0.5.dp.toPx())
+        }
+        for (row in 0..rows) {
+            val y = size.height * row / rows
+            drawLine(ink, Offset(0f, y), Offset(size.width, y), strokeWidth = 0.5.dp.toPx())
+        }
+    }
+}
+
+@Composable
+private fun Modifier.atlasCalendarToday(): Modifier {
+    val wax = AppTheme.colors.calendarTodayContainer
+    return drawWithCache {
+        val inset = 3.dp.toPx()
+        onDrawBehind {
+            drawRect(wax)
+            drawRect(
+                AntiqueInk.copy(alpha = 0.32f),
+                topLeft = Offset(inset, inset),
+                size = Size((size.width - inset * 2).coerceAtLeast(0f), (size.height - inset * 2).coerceAtLeast(0f)),
+                style = Stroke(0.75.dp.toPx()),
+            )
+            drawLine(
+                Color.White.copy(alpha = 0.20f),
+                Offset(inset, inset),
+                Offset(size.width - inset, inset),
+                strokeWidth = 0.75.dp.toPx(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun AtlasCalendarEndpiece() {
+    Box(Modifier.fillMaxWidth().height(68.dp)) {
+        Image(
+            painter = painterResource(R.drawable.antique_atlas_compass),
+            contentDescription = null,
+            alpha = 0.16f,
+            modifier = Modifier.align(Alignment.CenterStart).padding(start = 12.dp).size(40.dp),
+        )
+        Image(
+            painter = painterResource(R.drawable.antique_atlas_ship),
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            alpha = 0.48f,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 6.dp, top = 6.dp).size(94.dp, 62.dp),
+        )
     }
 }
 
@@ -376,7 +471,12 @@ private fun CalendarGrid(
         }.keys
     }
 
-    Column(modifier = Modifier.fillMaxWidth()) {
+    val atlas = LocalAntiqueAtlas.current
+    Column(
+        modifier = Modifier.fillMaxWidth().then(
+            if (atlas) Modifier.atlasCalendarGrid(cells.size / 7) else Modifier,
+        ),
+    ) {
         cells.chunked(7).forEach { week ->
             Row(modifier = Modifier.fillMaxWidth()) {
                 week.forEach { cell ->
@@ -459,13 +559,18 @@ private fun DayCell(
     modifier: Modifier = Modifier,
 ) {
     val colors = AppTheme.colors
+    val atlas = LocalAntiqueAtlas.current
     val backgroundColor = when {
+        atlas && isToday -> Color.Transparent
+        atlas && isWeekend -> colors.calendarWeekendContainer.copy(alpha = 0.28f)
+        atlas -> Color.Transparent
         isToday -> colors.calendarTodayContainer
         isWeekend -> colors.calendarWeekendContainer
         else -> colors.calendarCellContainer
     }
     val textColor = when {
-        isAdjacentMonth -> colors.calendarAdjacentDayNumber
+        atlas && isAdjacentMonth && !isToday -> colors.calendarDayNumber.copy(alpha = 0.42f)
+        isAdjacentMonth && !isToday -> colors.calendarAdjacentDayNumber
         isToday -> colors.calendarTodayNumber
         else -> colors.calendarDayNumber
     }
@@ -478,9 +583,10 @@ private fun DayCell(
     Box(
         modifier = modifier
             .aspectRatio(1f)
-            .padding(4.dp)
+            .padding(if (atlas) 2.dp else 4.dp)
             .clip(shape)
             .background(backgroundColor)
+            .then(if (atlas && isToday) Modifier.atlasCalendarToday() else Modifier)
             // Дни из соседнего месяца неактивны: заметки и события добавляются
             // только в дни своего месяца (у них и так нет контента в этом виде).
             .then(if (isAdjacentMonth) Modifier else Modifier.clickable(onClick = onClick)),
@@ -489,7 +595,9 @@ private fun DayCell(
         // проходят только иконки и маркеры прошедших дней (см. DayCell Row).
         Text(
             text = dayNumber.toString(),
-            style = MaterialTheme.typography.bodyLarge,
+            style = if (atlas) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge,
+            fontFamily = if (atlas) FontFamily.Serif else null,
+            fontWeight = if (atlas) FontWeight.Medium else null,
             color = textColor,
             textAlign = TextAlign.Center,
             modifier = Modifier.align(Alignment.Center),
@@ -786,8 +894,7 @@ private fun EventCard(event: ScheduledEvent, day: LocalDate, isPast: Boolean) {
         verticalAlignment = Alignment.Top,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(MaterialTheme.shapes.small)
-            .background(colors.calendarWeekendContainer)
+            .listItemSurface(flatBackground = colors.calendarWeekendContainer)
             .padding(12.dp),
     ) {
         CardAccent(
@@ -827,8 +934,7 @@ private fun NoteCard(text: String, isPast: Boolean) {
         verticalAlignment = Alignment.Top,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(MaterialTheme.shapes.small)
-            .background(colors.calendarWeekendContainer)
+            .listItemSurface(flatBackground = colors.calendarWeekendContainer)
             .padding(12.dp),
     ) {
         CardAccent(

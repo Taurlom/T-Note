@@ -29,6 +29,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModelStoreOwner
@@ -135,6 +136,7 @@ fun AppNavigation(
 ) {
     val navController = rememberNavController()
     val context = LocalContext.current
+    val resources = LocalResources.current
 
     val tabViewModelStoreOwner: ViewModelStoreOwner = LocalContext.current
         .viewModelStoreOwnerOrNull()
@@ -236,7 +238,7 @@ fun AppNavigation(
         when (val feedback = categoriesState.shareFeedback) {
             is ShareFeedback.Imported -> Toast.makeText(
                 context,
-                context.getString(R.string.shared_list_added, feedback.listName),
+                resources.getString(R.string.shared_list_added, feedback.listName),
                 Toast.LENGTH_SHORT,
             ).show()
 
@@ -256,13 +258,19 @@ fun AppNavigation(
         when (val feedback = notesState.saveFeedback) {
             is NotesFeedback.Saved -> Toast.makeText(
                 context,
-                context.getString(R.string.shared_text_added, feedback.noteTitle),
+                resources.getString(R.string.shared_text_added, feedback.noteTitle),
                 Toast.LENGTH_SHORT,
             ).show()
 
             NotesFeedback.Failed -> Toast.makeText(
                 context,
                 R.string.shared_text_error,
+                Toast.LENGTH_LONG,
+            ).show()
+
+            NotesFeedback.AttachmentFailed -> Toast.makeText(
+                context,
+                R.string.shared_attachment_copy_failed,
                 Toast.LENGTH_LONG,
             ).show()
 

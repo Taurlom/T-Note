@@ -5,6 +5,7 @@ import ru.taurlom.tnote.di.DocumentPhotos
 import ru.taurlom.tnote.domain.model.Document
 import ru.taurlom.tnote.domain.repository.DocumentRepository
 import ru.taurlom.tnote.domain.repository.PhotoStorage
+import ru.taurlom.tnote.domain.repository.withSavedPhotos
 import javax.inject.Inject
 
 class UpdateDocumentUseCase @Inject constructor(
@@ -18,22 +19,12 @@ class UpdateDocumentUseCase @Inject constructor(
     ) {
         // Файл ложится на диск до записи в базу: теперь это обязательный
         // порядок — база может сослаться только на существующий файл.
-        val newPaths = photoStorage.savePhotos(newPhotoUris)
-
-        // Как в renamePhotoPath: список фото берём из свежего снапшота базы,
-        // из UI применяем только заголовок и описание — параллельный кроп
-        // больше не перетирается устаревшими путями.
-        val fresh = repository.getById(document.id).first() ?: document
-        val updatedPaths = fresh.photoPaths
-            .filterNot { it in removedPhotoPaths }
-            .plus(newPaths)
-        repository.update(
-            fresh.copy(
-                title = document.title,
-                description = document.description,
-                photoPaths = updatedPaths,
-            ),
-        )
+        val updatedPaths = photoStorage.withSavedPhotos(newPhotoUris) { newPaths ->
+            val fresh = repository.getById(document.id).first() ?: error("Document no longer exists")
+            val paths = fresh.photoPaths.filterNot { it in removedPhotoPaths } + newPaths
+            repository.update(fresh.copy(title = document.title, description = document.description, photoPaths = paths))
+            paths
+        }
 
         // Удаляем файлы только после коммита базы и только те, на которые
         // не осталось ссылок (вдруг их параллельно вернул другой редактор).

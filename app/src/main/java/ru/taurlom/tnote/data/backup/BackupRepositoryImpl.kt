@@ -4,8 +4,12 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
 import android.net.Uri
+import androidx.room.RoomDatabase
+import androidx.room.withTransaction
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -15,13 +19,13 @@ import org.json.JSONException
 import org.json.JSONObject
 import ru.taurlom.tnote.data.local.AppDatabase
 import ru.taurlom.tnote.data.local.AppDatabaseMigration
-import ru.taurlom.tnote.domain.model.AppFont
-import ru.taurlom.tnote.domain.model.ThemeKind
+import ru.taurlom.tnote.data.local.DocumentPhotoSaver
+import ru.taurlom.tnote.data.local.NotePhotoSaver
+import ru.taurlom.tnote.data.local.useDatabase
 import ru.taurlom.tnote.domain.repository.BackupDescription
 import ru.taurlom.tnote.domain.repository.BackupImportException
 import ru.taurlom.tnote.domain.repository.BackupRepository
 import ru.taurlom.tnote.domain.repository.BackupSummary
-import ru.taurlom.tnote.domain.repository.CaldavRepository
 import ru.taurlom.tnote.domain.repository.DocumentRepository
 import ru.taurlom.tnote.domain.repository.NoteRepository
 import ru.taurlom.tnote.domain.repository.SettingsRepository
@@ -57,28 +61,16 @@ import javax.inject.Singleton
  *    означают читаемость остального файла. Копия от более новой
  *    версии приложения отклоняется здесь, а не роняет Room при
  *    первом же открытии — когда старые данные уже потеряны.
- * 3. Подмена — «транзакция» из атомарных переименований: живое
- *    отодвигается, новое ставится на место, старое стирается только
- *    после полного успеха. Сбой любого шага откатывает сделанное.
+ * 3. Room проверяет и мигрирует временную базу. Журнальная подмена
+ *    происходит на следующем запуске до открытия живой базы.
  * 4. Неудавшийся экспорт удаляет недописанный файл: обрезок архива
  *    не должен выглядеть со стороны годной копией.
  * 5. Экспорт копирует файл базы под «замком писателя» (BEGIN
  *    IMMEDIATE): ни DAO-запись, ни авто-checkpoint SQLite не может
  *    переписать файл на середине стрима — копия не бывает «рваной».
  *
- * Перед подменой живое подключение Room закрывается: файлы базы
- * переименовываются без открытых дескрипторов, а первое обращение
- * после импорта открывает уже новую базу — записи не улетают в
- * отодвинутый файл. Приложение всё равно перезапускают (см.
- * SettingsScreen): проще всего пересозданием процесса сбрасывается
- * закэшированное состояние — InvalidationTracker, ViewModel'и.
- *
- * Безопасность: копия содержит таблицу подписок (адреса серверов, логины,
- * href объектов), но НЕ содержит паролей — они в отдельных preferences и
- * шифруются ключом AndroidKeyStore этого устройства. Поэтому импорт
- * выключает привезённые подписки ([CaldavRepository.deactivateSubscriptions]):
- * иначе фоновый синхронист отправил бы сохранённый на устройстве пароль на
- * сервер из чужой копии с тем же логином.
+ * Подписки отвязываются в копии до установки. Пароли из AndroidKeyStore
+ * не входят в архив, а рабочие подписки не затрагиваются при отказе.
  */
 @Singleton
 class BackupRepositoryImpl @Inject constructor(
@@ -87,7 +79,6 @@ class BackupRepositoryImpl @Inject constructor(
     private val settingsRepository: SettingsRepository,
     private val documentRepository: DocumentRepository,
     private val noteRepository: NoteRepository,
-    private val caldavRepository: CaldavRepository,
 ) : BackupRepository {
 
     /**
@@ -193,19 +184,22 @@ class BackupRepositoryImpl @Inject constructor(
         importBackupInternal(source)
     }
 
+    override suspend fun cancelPendingRestore() = ioMutex.withLock {
+        withContext(Dispatchers.IO) { BackupRestoreJournal(context).cancelPending() }
+    }
+
     private suspend fun importBackupInternal(source: Uri): BackupSummary = withContext(Dispatchers.IO) {
-        val tempDir = File(context.cacheDir, IMPORT_TEMP_DIR)
-            .apply {
-                deleteRecursively()
-                mkdirs()
-            }
-        val photosOut = File(tempDir, PHOTOS_DIR).apply { mkdirs() }
-        val notePhotosOut = File(tempDir, NOTE_PHOTOS_DIR).apply { mkdirs() }
+        val restore = BackupRestoreJournal(context)
+        restore.prepare()
+        val tempDir = restore.staged
+        val photosOut = File(tempDir, PHOTOS_DIR)
+        val notePhotosOut = File(tempDir, NOTE_PHOTOS_DIR)
         val dbOut = File(tempDir, AppDatabase.DB_NAME)
         var manifest: JSONObject? = null
         var restoredPhotos = 0
 
         try {
+            check(photosOut.mkdirs() && notePhotosOut.mkdirs()) { "Cannot stage backup attachments" }
             val input = context.contentResolver.openInputStream(source)
                 ?: throw IllegalStateException("Не удалось открыть файл копии")
             input.use { stream ->
@@ -302,16 +296,13 @@ class BackupRepositoryImpl @Inject constructor(
             if (!dbOut.exists() || dbOut.length() == 0L) {
                 throw BackupImportException.NoDatabase
             }
-            // Версия схемы: Room хранит её в PRAGMA user_version файла БД.
-            // Текущая — из живого подключения, а не константа: защита от
-            // рассинхрона кода и реально открытой схемы.
-            val currentSchema = database.openHelper.readableDatabase.version
+            val currentSchema = AppDatabase.SCHEMA_VERSION
             val backupSchema = SQLiteHeader.fileVersion(dbOut)
             when {
                 backupSchema == null || backupSchema == 0 ->
                     // Room никогда не пишет user_version = 0: файл битый
                     // или базой T-Note не является.
-                    throw BackupImportException.InvalidDatabase
+                    throw BackupImportException.InvalidDatabase()
 
                 backupSchema > currentSchema ->
                     throw BackupImportException.NewerSchema(backupSchema, currentSchema)
@@ -331,116 +322,59 @@ class BackupRepositoryImpl @Inject constructor(
             // Прогоняем штатную проверку самого SQLite по КОПИИ, пока
             // живые данные нетронуты.
             if (!isIntactDatabase(dbOut)) {
-                throw BackupImportException.InvalidDatabase
+                throw BackupImportException.InvalidDatabase()
             }
 
-            // ---- «Транзакция» подмены. ----
-            // Сначала сливаем WAL в основной файл: откат подмены
-            // восстанавливает только его, свежие страницы журнала
-            // обязаны уже быть в нём.
-            checkpointWal()
-            // Подменять файлы ОТКРЫТОЙ базы нельзя: rename/delete
-            // действуют на пути, а Room продолжал бы писать в прежние
-            // дескрипторы — запись между checkpoint'ом и перезапуском
-            // улетала в *.import-old и стиралась discard()'ом молча.
-            // Закрываем базу до подмены: чистое закрытие последнего
-            // соединения само сливает и убирает WAL (удаления ниже —
-            // подстраховка), а следующее обращение откроет уже новый
-            // файл — окна потери записей не остаётся.
-            database.close()
-            val dbFile = context.getDatabasePath(AppDatabase.DB_NAME)
-            File(dbFile.path + "-wal").delete()
-            File(dbFile.path + "-shm").delete()
-
-            // Выполненные подмены; откат — в обратном порядке.
-            val applied = ArrayDeque<Swap>()
-
-            /**
-             * Ставит [replacement] на место [target]: живое отодвигается
-             * в `*.import-old`, новое занимает место через временное имя
-             * `*.import-new` и одно атомарное переименование — под
-             * каноническим именем никогда не лежит частично записанный
-             * файл (иначе падение процесса в момент копирования = вечный
-             * краш на старте). Все каталоги — внутреннее хранилище,
-             * переименование атомарно в пределах одного тома.
-             */
-            fun swap(target: File, replacement: File) {
-                val old = File(target.parentFile, target.name + IMPORT_OLD_SUFFIX)
-                val staged = File(target.parentFile, target.name + IMPORT_STAGING_SUFFIX)
-                // Хвост «жёстко» упавшего прошлого импорта (процесс убит
-                // между переименованиями): выравниваем — данные должны
-                // лежать в target. Его нет — old единственная копия,
-                // вернуть; оба есть — target завершён (переименование
-                // атомарно), old — мусор.
-                when {
-                    old.exists() && !target.exists() ->
-                        check(old.renameTo(target)) {
-                            "Не удалось восстановить ${old.path} после прошлого импорта"
-                        }
-
-                    old.exists() -> old.deleteRecursively()
-                }
-                val hadTarget = target.exists()
-                if (hadTarget) {
-                    check(target.renameTo(old)) { "Не удалось отодвинуть ${target.path}" }
-                }
-                applied.addLast(Swap(target, if (hadTarget) old else null, staged))
-                staged.deleteRecursively()
-                move(replacement, staged)
-                check(staged.renameTo(target)) { "Не удалось поставить ${target.path}" }
-            }
-
-            try {
-                swap(dbFile, dbOut)
-                swap(photosDir(), photosOut)
-                swap(notePhotosDir(), notePhotosOut)
-
-                // Настройки «из копии» кладём не файлом (DataStore держит
-                // его открытым), а через репозиторий: edit() ждёт записи
-                // до возврата.
-                settingsRepository.setSelectedTheme(
-                    ThemeKind.fromName(meta.optString("theme")),
-                )
-                settingsRepository.setSelectedFont(
-                    AppFont.fromName(meta.optString("font")),
-                )
-                // Разделы — поле необязательное: копии до 1.16 его не
-                // содержат, и настройка на устройстве остаётся как есть.
-                // optJSONArray в null именно для отсутствующего поля,
-                // пустой массив — «не задано» — применяется как пустой.
-                meta.optJSONArray("visibleSections")?.let { sections ->
-                    settingsRepository.setVisibleSections(
-                        (0 until sections.length()).map { sections.optString(it) },
-                    )
-                }
-            } catch (t: Throwable) {
-                // Откат «транзакции»: лучшее усилие — если и он не удался,
-                // прежние файлы остаются лежать в *.import-old, и их можно
-                // поднять руками; это лучше, чем терять их совсем.
-                while (applied.isNotEmpty()) applied.removeLast().rollback()
-                throw t
-            }
-            applied.forEach { it.discard() }
-
-            // Подмены состоялись — вместе с базой пришли подписки с чужими
-            // адресами серверов, а пароли в копии не живут (и не могут: ключ
-            // AndroidKeyStore не покидает устройство). Синк по такой паре
-            // «привезённый адрес + местный секрет» отправил бы пароль
-            // неведомо куда, поэтому все подписки выключаются, а секреты
-            // стираются — ещё до того, как проснётся фоновый воркер.
-            caldavRepository.deactivateSubscriptions()
-
-            BackupSummary(
-                photos = restoredPhotos,
-                missingPhotos = meta.optJSONArray("missingPhotos")?.let { arr ->
-                    (0 until arr.length()).map { arr.optString(it) }
-                }.orEmpty(),
-            )
+            val missing = validateRoomBackup(dbOut, tempDir)
+            ensureActive()
+            restore.ready(meta)
+            BackupSummary(photos = restoredPhotos, missingPhotos = missing)
         } finally {
-            // Распакованное не переживает импорт ни успехом (файлы уже
-            // перенесены), ни отказом — иначе cacheDir копит гигабайты
-            // до следующей попытки.
-            tempDir.deleteRecursively()
+            restore.discardPreparation()
+        }
+    }
+
+    private suspend fun validateRoomBackup(file: File, attachments: File): List<String> {
+        // Room на текущей версии может проверить только identity hash. Без служебной
+        // таблицы он сверяет реальную схему; после миграции сверка и так обязательна.
+        try {
+            SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use {
+                it.execSQL("DROP TABLE IF EXISTS room_master_table")
+            }
+            return AppDatabase.builder(context, file.absolutePath)
+                .setJournalMode(RoomDatabase.JournalMode.TRUNCATE)
+                .build().useDatabase { staged ->
+                    val sql = staged.openHelper.writableDatabase
+                    val missing = linkedSetOf<String>()
+                    listOf(PHOTOS_DIR, NOTE_PHOTOS_DIR).forEach { directory ->
+                        sql.query("SELECT DISTINCT photoPath FROM $directory").use { rows ->
+                            while (rows.moveToNext()) {
+                                val path = rows.getString(0)
+                                val name = path.removePrefix("$directory/")
+                                val plainName = name.isNotBlank() && name != "." && name != ".." && '/' !in name && '\\' !in name
+                                val local = name != path && plainName
+                                if (!local || !File(File(attachments, directory), name).isFile) missing += path
+                            }
+                        }
+                    }
+                    staged.withTransaction {
+                        staged.caldavDao().getAll().forEach { account ->
+                            staged.scheduledEventDao().detachFromAccount(account.id)
+                            staged.calendarNoteDao().detachFromAccount(account.id)
+                            staged.caldavTombstoneDao().deleteAllFor(account.id)
+                            staged.caldavDao().deleteById(account.id)
+                        }
+                    }
+                    missing.toList()
+                }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: BackupImportException.InvalidDatabase) {
+            throw e
+        } catch (e: SQLiteException) {
+            throw BackupImportException.InvalidDatabase(e)
+        } catch (e: IllegalStateException) {
+            throw BackupImportException.InvalidDatabase(e)
         }
     }
 
@@ -479,19 +413,6 @@ class BackupRepositoryImpl @Inject constructor(
             out.write(buffer, 0, read)
         }
         return out.toByteArray()
-    }
-
-    /**
-     * Перенос в пределах внутреннего хранилища: rename, при отказе — копия.
-     * Копия возможна только для файла: [File.copyTo] каталога создаёт пустой
-     * каталог без содержимого — молчаливая потеря всех фото недопустима,
-     * поэтому для каталога отказ rename = падение, и «транзакция» подмены
-     * откатывает уже сделанное (см. вызовы swap).
-     */
-    private fun move(source: File, target: File) {
-        if (source.renameTo(target)) return
-        check(!source.isDirectory) { "Не удалось перенести каталог ${source.path}" }
-        source.copyTo(target, overwrite = true)
     }
 
     private fun photosDir(): File = File(context.filesDir, PHOTOS_DIR)
@@ -600,37 +521,12 @@ class BackupRepositoryImpl @Inject constructor(
         closeEntry()
     }
 
-    /**
-     * Выполненная подмена: [target] занят новым содержимым, [old] хранит
-     * отодвинутое прежнее (null — его не было), [staged] — временное имя,
-     * через которое новое встало на место.
-     */
-    private class Swap(private val target: File, private val old: File?, private val staged: File) {
-
-        /** Состояние до подмены; лучшее усилие — исключений не бросает. */
-        fun rollback() {
-            target.deleteRecursively()
-            staged.deleteRecursively()
-            old?.renameTo(target)
-        }
-
-        /** Подмена удалась — прежнее больше не нужно. */
-        fun discard() {
-            staged.deleteRecursively()
-            old?.deleteRecursively()
-        }
-    }
-
     private companion object {
         const val BACKUP_FORMAT_VERSION = 1
         const val MANIFEST_ENTRY = "manifest.json"
         const val DATABASE_DIR = "database"
-        const val PHOTOS_DIR = "document_photos"
-        const val NOTE_PHOTOS_DIR = "note_photos"
-
-        // Имя файла базы — AppDatabase.DB_NAME: Room открывает и копия
-        // подменяет один и тот же файл, источник обязан быть один.
-        const val IMPORT_TEMP_DIR = "backup_import"
+        const val PHOTOS_DIR = DocumentPhotoSaver.PHOTOS_DIR
+        const val NOTE_PHOTOS_DIR = NotePhotoSaver.PHOTOS_DIR
 
         // Потолки распаковки недоверенного архива (zip-бомба: сжатые до
         // килобайтов данные распаковываются в гигабайты). Числа щедрые —
@@ -642,8 +538,5 @@ class BackupRepositoryImpl @Inject constructor(
         const val MAX_ENTRIES = 100_000
         const val MAX_WAL_CHECKPOINT_ATTEMPTS = 3 // попыток слить WAL, прежде чем признать журнал занятым
         const val IO_BUFFER_BYTES = 64 * 1024
-
-        const val IMPORT_OLD_SUFFIX = ".import-old"
-        const val IMPORT_STAGING_SUFFIX = ".import-new"
     }
 }

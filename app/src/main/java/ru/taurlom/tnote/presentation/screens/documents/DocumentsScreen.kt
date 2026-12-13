@@ -8,9 +8,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -26,6 +26,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ru.taurlom.tnote.R
 import ru.taurlom.tnote.domain.model.Document
 import ru.taurlom.tnote.presentation.components.AppFab
+import ru.taurlom.tnote.presentation.components.AppScaffold
 import ru.taurlom.tnote.presentation.components.ConfirmDeleteDialog
 import ru.taurlom.tnote.presentation.components.DocumentInputDialog
 import ru.taurlom.tnote.presentation.components.DocumentItem
@@ -43,8 +44,16 @@ fun DocumentsScreen(onDocumentClick: (Long) -> Unit, showBrandHeader: Boolean, v
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
-    var documentToEdit by remember { mutableStateOf<Document?>(null) }
+    var documentToEditId by rememberSaveable { mutableStateOf<Long?>(null) }
     var documentToDelete by remember { mutableStateOf<Document?>(null) }
+
+    LaunchedEffect(uiState.saveSucceeded) {
+        if (uiState.saveSucceeded) {
+            showAddDialog = false
+            documentToEditId = null
+            viewModel.saveResultShown()
+        }
+    }
 
     val search = rememberSearchState()
     val query = search.query
@@ -52,7 +61,7 @@ fun DocumentsScreen(onDocumentClick: (Long) -> Unit, showBrandHeader: Boolean, v
         uiState.documents.filter { searchMatch(query, it.title, it.description) }
     }
 
-    Scaffold(
+    AppScaffold(
         modifier = Modifier
             .nestedScroll(scrollBehavior.nestedScrollConnection)
             .fillMaxSize(),
@@ -111,7 +120,7 @@ fun DocumentsScreen(onDocumentClick: (Long) -> Unit, showBrandHeader: Boolean, v
                     DocumentItem(
                         document = document,
                         onClick = { onDocumentClick(document.id) },
-                        onEdit = { documentToEdit = document },
+                        onEdit = { documentToEditId = document.id },
                         onDelete = { documentToDelete = document },
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -122,30 +131,26 @@ fun DocumentsScreen(onDocumentClick: (Long) -> Unit, showBrandHeader: Boolean, v
 
     if (showAddDialog) {
         DocumentInputDialog(
-            onDismiss = { showAddDialog = false },
-            onConfirm = { document, photoUris, _ ->
-                viewModel.onEvent(
-                    DocumentsEvent.OnAddDocument(document, photoUris),
-                )
+            isSaving = uiState.isSaving,
+            attachmentCopyFailed = uiState.attachmentCopyFailed,
+            onDismiss = {
+                viewModel.clearAttachmentError()
                 showAddDialog = false
             },
+            onConfirm = viewModel::save,
         )
     }
 
-    documentToEdit?.let { document ->
+    uiState.documents.firstOrNull { it.id == documentToEditId }?.let { document ->
         DocumentInputDialog(
             document = document,
-            onDismiss = { documentToEdit = null },
-            onConfirm = { updatedDocument, newPhotoUris, removedPhotoPaths ->
-                viewModel.onEvent(
-                    DocumentsEvent.OnEditDocument(
-                        document = updatedDocument,
-                        newPhotoUris = newPhotoUris,
-                        removedPhotoPaths = removedPhotoPaths,
-                    ),
-                )
-                documentToEdit = null
+            isSaving = uiState.isSaving,
+            attachmentCopyFailed = uiState.attachmentCopyFailed,
+            onDismiss = {
+                viewModel.clearAttachmentError()
+                documentToEditId = null
             },
+            onConfirm = viewModel::save,
         )
     }
 

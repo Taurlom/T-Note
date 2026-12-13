@@ -39,6 +39,7 @@ import androidx.glance.layout.padding
 import androidx.glance.layout.size
 import androidx.glance.layout.width
 import androidx.glance.material3.ColorProviders
+import androidx.glance.text.FontFamily
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
@@ -114,7 +115,7 @@ class TodayWidget : GlanceAppWidget() {
         val colors = todayWidgetColors(theme)
         provideContent {
             GlanceTheme(colors = colors) {
-                TodayWidgetContent(state)
+                TodayWidgetContent(state, atlas = theme == ThemeKind.ATLAS)
             }
         }
     }
@@ -226,7 +227,7 @@ private fun ScheduledEvent.toWidgetEvent(context: Context, today: LocalDate): To
 }
 
 @Composable
-private fun TodayWidgetContent(state: TodayWidgetState) {
+private fun TodayWidgetContent(state: TodayWidgetState, atlas: Boolean) {
     val context = LocalContext.current
     val size = LocalSize.current
     val compactHeader = size.height < 140.dp
@@ -236,19 +237,28 @@ private fun TodayWidgetContent(state: TodayWidgetState) {
         if (hasMore) (capacity - 1).coerceAtLeast(1) else state.events.size,
     )
     val hiddenCount = state.events.size - visibleEvents.size
+    val frame = if (atlas) {
+        GlanceModifier.background(ImageProvider(R.drawable.antique_atlas_widget_frame)).cornerRadius(18.dp)
+    } else {
+        GlanceModifier.background(GlanceTheme.colors.background).cornerRadius(24.dp)
+    }
 
     Column(
         modifier = GlanceModifier
             .fillMaxSize()
-            .background(GlanceTheme.colors.background)
-            .cornerRadius(24.dp)
+            .then(frame)
             .appWidgetBackground()
             // Слева и справа по 8dp: текст и события стоят ближе к краю,
             // как в макете. Сверху 8dp — логотип чуть выше шапки.
-            .padding(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 12.dp),
+            .padding(start = if (atlas) 12.dp else 8.dp, top = 8.dp, end = if (atlas) 12.dp else 8.dp, bottom = 12.dp),
     ) {
-        Header(state = state, compact = compactHeader)
-        Spacer(GlanceModifier.height(2.dp))
+        Header(state = state, compact = compactHeader, atlas = atlas)
+        if (atlas) {
+            AtlasWidgetRule(GlanceModifier.fillMaxWidth().height(1.dp))
+            Spacer(GlanceModifier.height(1.dp))
+        } else {
+            Spacer(GlanceModifier.height(2.dp))
+        }
         if (visibleEvents.isEmpty()) {
             EmptyState(modifier = GlanceModifier.defaultWeight())
         } else {
@@ -267,7 +277,7 @@ private fun TodayWidgetContent(state: TodayWidgetState) {
             }
         }
         Spacer(GlanceModifier.height(4.dp))
-        TodayWidgetNavBar()
+        TodayWidgetNavBar(atlas)
     }
 }
 
@@ -291,7 +301,7 @@ private fun visibleEventCapacity(size: DpSize, compactHeader: Boolean): Int {
  * от края виджета): это держит шапку и список в одной колонке.
  */
 @Composable
-private fun Header(state: TodayWidgetState, compact: Boolean) {
+private fun Header(state: TodayWidgetState, compact: Boolean, atlas: Boolean) {
     val context = LocalContext.current
     val iconSize = if (compact) 28.dp else 36.dp
     // 8dp отступа снаружи + 44dp = 52dp — общая вертикаль шапки и событий.
@@ -324,6 +334,7 @@ private fun Header(state: TodayWidgetState, compact: Boolean) {
                         color = GlanceTheme.colors.onBackground,
                         fontSize = titleSize,
                         fontWeight = FontWeight.Bold,
+                        fontFamily = if (atlas) FontFamily.Serif else null,
                     ),
                     maxLines = 1,
                 )
@@ -427,13 +438,17 @@ private fun EventRow(event: TodayWidgetEvent) {
  * accessibility через contentDescription.
  */
 @Composable
-private fun TodayWidgetNavBar() {
+private fun TodayWidgetNavBar(atlas: Boolean) {
     val context = LocalContext.current
+    val panel = if (atlas) {
+        GlanceModifier.background(ImageProvider(R.drawable.antique_atlas_widget_nav))
+    } else {
+        GlanceModifier.background(GlanceTheme.colors.surfaceVariant).cornerRadius(16.dp)
+    }
     Row(
         modifier = GlanceModifier
             .fillMaxWidth()
-            .background(GlanceTheme.colors.surfaceVariant)
-            .cornerRadius(16.dp)
+            .then(panel)
             .padding(horizontal = 4.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -443,13 +458,16 @@ private fun TodayWidgetNavBar() {
             action = openListsAction(context),
             modifier = GlanceModifier.defaultWeight(),
         )
+        if (atlas) AtlasWidgetRule(GlanceModifier.width(1.dp).height(22.dp))
         NavAction(
             iconRes = R.drawable.ic_note_stack_add,
             contentDescription = context.getString(R.string.widget_action_add_note),
             action = newNoteAction(context),
             modifier = GlanceModifier.defaultWeight(),
             active = true,
+            waxSeal = atlas,
         )
+        if (atlas) AtlasWidgetRule(GlanceModifier.width(1.dp).height(22.dp))
         NavAction(
             iconRes = R.drawable.ic_calendar_month,
             contentDescription = context.getString(R.string.widget_action_calendar),
@@ -460,12 +478,18 @@ private fun TodayWidgetNavBar() {
 }
 
 @Composable
+private fun AtlasWidgetRule(modifier: GlanceModifier) {
+    Spacer(modifier.background(Color(0x6688623A)))
+}
+
+@Composable
 private fun NavAction(
     @DrawableRes iconRes: Int,
     contentDescription: String,
     action: Action,
     modifier: GlanceModifier = GlanceModifier,
     active: Boolean = false,
+    waxSeal: Boolean = false,
 ) {
     Box(
         modifier = modifier
@@ -473,7 +497,21 @@ private fun NavAction(
             .clickable(action),
         contentAlignment = Alignment.Center,
     ) {
-        if (active) {
+        if (waxSeal) {
+            Box(contentAlignment = Alignment.Center) {
+                Image(
+                    provider = ImageProvider(R.drawable.antique_atlas_seal),
+                    contentDescription = null,
+                    modifier = GlanceModifier.size(38.dp),
+                )
+                Image(
+                    provider = ImageProvider(iconRes),
+                    contentDescription = contentDescription,
+                    modifier = GlanceModifier.size(21.dp),
+                    colorFilter = ColorFilter.tint(GlanceTheme.colors.onPrimary),
+                )
+            }
+        } else if (active) {
             Box(
                 modifier = GlanceModifier
                     .background(GlanceTheme.colors.secondaryContainer)

@@ -139,6 +139,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         super.onCreate(savedInstanceState)
+        TimeManagerApplication.showRestoreStatus(this)
         enableEdgeToEdge()
         handleIncomingIntent(intent)
         setContent {

@@ -19,6 +19,8 @@ sealed interface NotesFeedback {
     data class Saved(val noteTitle: String) : NotesFeedback
     data object Failed : NotesFeedback
 
+    data object AttachmentFailed : NotesFeedback
+
     /** Пришедший файл не оказался заметкой T-Note (битый/чужой). */
     data object ImportFailed : NotesFeedback
 }

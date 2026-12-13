@@ -1,4 +1,6 @@
 <resources>
+    <string name="attachment_copy_failed">No se pudo copiar una foto. Intenta guardar de nuevo, vuelve a seleccionarla o quita los archivos adjuntos que no estén disponibles.</string>
+    <string name="shared_attachment_copy_failed">No se pudieron copiar los archivos adjuntos de la nota importada. Inténtalo de nuevo o vuelve a abrir el archivo original.</string>
     <string name="tasks_title">Lista</string>
     <string name="add_category">Añadir lista</string>
     <string name="edit_category">Editar lista</string>
@@ -171,8 +173,7 @@
     <string name="backup_exported_missing">Copia guardada, pero %1$d foto(s) no se encontraron en el dispositivo y no están incluidas</string>
     <string name="backup_import_meta">Copia del %1$s · fotos en la copia: %2$d</string>
     <string name="backup_import_meta_missing">Copia del %1$s · fotos en la copia: %2$d · ya faltaban antes de crearla: %3$d</string>
-    <string name="backup_imported">Datos restaurados, fotos: %1$d</string>
-    <string name="backup_imported_missing">Datos restaurados, fotos: %1$d. Otras %2$d foto(s) ya faltaban cuando se creó la copia</string>
+    <string name="backup_restore_missing">Fotos vinculadas que faltan en la copia: %1$d.</string>
     <string name="backup_error">Error de copia de seguridad: %1$s</string>
     <string name="backup_error_not_a_backup">el archivo seleccionado no es una copia de seguridad de T-Note</string>
     <string name="backup_error_newer_version">la copia fue creada por una versión más reciente de T-Note — actualiza la aplicación e inténtalo de nuevo</string>
@@ -182,8 +183,9 @@
     <string name="backup_import_confirm_title">¿Restaurar desde copia?</string>
     <string name="backup_import_confirm_text">Las listas, tareas, notas, eventos y documentos actuales serán reemplazados por el contenido de la copia.</string>
     <string name="backup_restart_title">Se requiere reiniciar</string>
-    <string name="backup_restart_text">Datos restaurados. Vuelve a conectar la suscripción al calendario: las contraseñas no se incluyen en la copia. Reinicia la aplicación para aplicar los cambios.</string>
+    <string name="backup_restart_text">Se ha comprobado la copia. Reinicia la aplicación para restaurar los datos. Después vuelve a conectar la suscripción al calendario: las contraseñas no se incluyen en la copia.</string>
     <string name="backup_restart_action">Reiniciar</string>
+    <string name="backup_restore_rolled_back">No se pudo instalar la copia. Se conservaron los datos anteriores.</string>
     <string name="app_version">Versión %1$s (%2$d)</string>
     <string name="update_check_button">Buscar actualizaciones</string>
     <string name="update_dialog_title">Nueva versión disponible</string>

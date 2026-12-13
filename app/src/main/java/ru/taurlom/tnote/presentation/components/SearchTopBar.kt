@@ -56,7 +56,9 @@ import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import ru.taurlom.tnote.R
 import ru.taurlom.tnote.presentation.theme.AppTheme
+import ru.taurlom.tnote.presentation.theme.LocalAntiqueAtlas
 import ru.taurlom.tnote.presentation.theme.TNoteTheme
+import ru.taurlom.tnote.presentation.theme.antiqueWoodHeader
 
 /**
  * Состояние режима поиска: флаг активности, текст запроса и флаг «саджесты
@@ -150,6 +152,7 @@ fun SearchTopBar(
     onDismissSuggestions: () -> Unit = {},
 ) {
     val focusRequester = remember { FocusRequester() }
+    val antiqueAtlas = LocalAntiqueAtlas.current
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
 
@@ -157,7 +160,7 @@ fun SearchTopBar(
     BackHandler(onBack = onClose)
 
     TopAppBar(
-        modifier = modifier,
+        modifier = if (antiqueAtlas) modifier.antiqueWoodHeader() else modifier,
         navigationIcon = {
             IconButton(onClick = onClose) {
                 Icon(
@@ -234,8 +237,8 @@ fun SearchTopBar(
             }
         },
         colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = AppTheme.colors.appBarContainer,
-            scrolledContainerColor = AppTheme.colors.appBarScrolledContainer,
+            containerColor = if (antiqueAtlas) Color.Transparent else AppTheme.colors.appBarContainer,
+            scrolledContainerColor = if (antiqueAtlas) Color.Transparent else AppTheme.colors.appBarScrolledContainer,
             navigationIconContentColor = AppTheme.colors.appBarContent,
         ),
     )
