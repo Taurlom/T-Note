@@ -41,7 +41,13 @@ fun AppTopBar(
             // При прокрутке под фиксированной панелью контент «подъезжает»
             // к ней — цвет переключается на scrolled, если экрану передан
             // scrollBehavior (см. pinnedScrollBehavior на экранах).
-            scrolledContainerColor = if (antiqueAtlas || transparentContainer) Color.Transparent else AppTheme.colors.appBarScrolledContainer,
+            scrolledContainerColor = if (antiqueAtlas ||
+                transparentContainer
+            ) {
+                Color.Transparent
+            } else {
+                AppTheme.colors.appBarScrolledContainer
+            },
             titleContentColor = AppTheme.colors.appBarContent,
             navigationIconContentColor = AppTheme.colors.appBarContent,
             actionIconContentColor = AppTheme.colors.appBarContent,
