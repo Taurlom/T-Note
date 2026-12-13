@@ -133,6 +133,7 @@ fun DocumentsScreen(onDocumentClick: (Long) -> Unit, showBrandHeader: Boolean, v
         DocumentInputDialog(
             isSaving = uiState.isSaving,
             attachmentCopyFailed = uiState.attachmentCopyFailed,
+            fileError = uiState.fileError,
             onDismiss = {
                 viewModel.clearAttachmentError()
                 showAddDialog = false
@@ -146,6 +147,7 @@ fun DocumentsScreen(onDocumentClick: (Long) -> Unit, showBrandHeader: Boolean, v
             document = document,
             isSaving = uiState.isSaving,
             attachmentCopyFailed = uiState.attachmentCopyFailed,
+            fileError = uiState.fileError,
             onDismiss = {
                 viewModel.clearAttachmentError()
                 documentToEditId = null

@@ -77,4 +77,8 @@ class DocumentDetailViewModel @Inject constructor(
             updateDocumentUseCase.renamePhotoPath(documentId, oldPath, newPath)
         }
     }
+
+    fun removeAttachment(id: String) {
+        launchCatching { updateDocumentUseCase.removeAttachment(documentId, id) }
+    }
 }

@@ -5,6 +5,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import ru.taurlom.tnote.data.local.AppDatabase
+import ru.taurlom.tnote.data.local.DocumentFileSaver
 import ru.taurlom.tnote.data.local.DocumentPhotoSaver
 import ru.taurlom.tnote.data.local.NotePhotoSaver
 import ru.taurlom.tnote.domain.model.StorageUsage
@@ -29,7 +30,10 @@ class StorageStatsRepositoryImpl @Inject constructor(@ApplicationContext private
     override suspend fun storageUsage(): StorageUsage = withContext(Dispatchers.IO) {
         StorageUsage(
             photos = dirUsage(File(context.filesDir, NotePhotoSaver.PHOTOS_DIR)),
-            documents = dirUsage(File(context.filesDir, DocumentPhotoSaver.PHOTOS_DIR)),
+            documents = dirUsage(
+                File(context.filesDir, DocumentPhotoSaver.PHOTOS_DIR),
+                File(context.filesDir, DocumentFileSaver.FILES_DIR),
+            ),
             database = databaseUsage(),
             other = walkOther() +
                 dirUsage(context.cacheDir) +
@@ -117,6 +121,6 @@ class StorageStatsRepositoryImpl @Inject constructor(@ApplicationContext private
         const val DB_WAL_SUFFIX = "-wal"
         const val DB_SHM_SUFFIX = "-shm"
 
-        val PHOTO_DIRS = setOf(NotePhotoSaver.PHOTOS_DIR, DocumentPhotoSaver.PHOTOS_DIR)
+        val PHOTO_DIRS = setOf(NotePhotoSaver.PHOTOS_DIR, DocumentPhotoSaver.PHOTOS_DIR, DocumentFileSaver.FILES_DIR)
     }
 }

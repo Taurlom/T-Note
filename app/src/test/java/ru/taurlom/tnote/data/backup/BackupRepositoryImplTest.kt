@@ -39,6 +39,7 @@ import ru.taurlom.tnote.data.repository.DocumentRepositoryImpl
 import ru.taurlom.tnote.data.repository.NoteRepositoryImpl
 import ru.taurlom.tnote.domain.model.AppFont
 import ru.taurlom.tnote.domain.model.Document
+import ru.taurlom.tnote.domain.model.DocumentAttachment
 import ru.taurlom.tnote.domain.model.Note
 import ru.taurlom.tnote.domain.model.ThemeKind
 import ru.taurlom.tnote.domain.notifications.DailyDigestSchedule
@@ -160,6 +161,53 @@ class BackupRepositoryImplTest {
         assertEquals(1, description.missingPhotos)
         assertTrue(description.appVersion.isNotEmpty())
         assertTrue(description.createdAt > 0)
+    }
+
+    @Test
+    fun `file attachments export restore and missing detection preserve metadata and bytes`() {
+        val attachment = DocumentAttachment("file-id", "document_files/report.pdf", "Report.pdf", "application/pdf", 7)
+        val backupDb = roomBytes { db ->
+            DocumentRepositoryImpl(db.documentDao()).insert(Document(title = "Files", createdAt = 1, attachments = listOf(attachment)))
+        }
+        seedLiveState(backupDb)
+        File(context.filesDir, "document_files").mkdirs()
+        File(context.filesDir, attachment.relativePath).writeText("PDFDATA")
+        documents.items = listOf(Document(title = "Files", createdAt = 1, attachments = listOf(attachment)))
+        val target = File(context.cacheDir, "files-backup.zip")
+        val summary = runBlocking { repository.exportBackup(Uri.fromFile(target)) }
+        assertEquals(1, summary.files)
+        assertTrue(summary.missingPhotos.isEmpty())
+        assertEquals("PDFDATA", zipEntries(target)[attachment.relativePath]?.decodeToString())
+        assertEquals(1, runBlocking { repository.describeBackup(Uri.fromFile(target)) }!!.files)
+
+        File(context.filesDir, attachment.relativePath).writeText("changed")
+        val restored = runBlocking { repository.importBackup(Uri.fromFile(target)) }
+        assertEquals(1, restored.files)
+        assertTrue(restored.missingPhotos.isEmpty())
+        finishAtStartup { db ->
+            assertEquals(listOf(attachment), DocumentRepositoryImpl(db.documentDao()).getAll().first().single().attachments)
+        }
+        assertEquals("PDFDATA", File(context.filesDir, attachment.relativePath).readText())
+    }
+
+    @Test
+    fun `missing document files are reported and traversal entries rejected`() {
+        seedLiveState()
+        val path = "document_files/missing.pdf"
+        val backup = roomBytes { db ->
+            DocumentRepositoryImpl(db.documentDao()).insert(
+                Document(createdAt = 1, attachments = listOf(DocumentAttachment("a", path, "A.pdf", "application/pdf", 1))),
+            )
+        }
+        val result = runBlocking { repository.importBackup(backupZip(MANIFEST to manifest(), DB_ENTRY to backup)) }
+        assertEquals(listOf(path), result.missingPhotos)
+        runBlocking { repository.cancelPendingRestore() }
+        failsWith<BackupImportException.NotABackup> {
+            runBlocking {
+                repository.importBackup(backupZip(MANIFEST to manifest(), DB_ENTRY to backup, "document_files/../escape" to byteArrayOf(1)))
+            }
+        }
+        assertFalse(File(context.filesDir, "escape").exists())
     }
 
     @Test

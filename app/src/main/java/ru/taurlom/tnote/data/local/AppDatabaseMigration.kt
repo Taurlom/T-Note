@@ -4,6 +4,25 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 object AppDatabaseMigration {
+    val MIGRATION_30_31 = object : Migration(30, 31) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS document_attachments (
+                    id TEXT NOT NULL PRIMARY KEY,
+                    documentId INTEGER NOT NULL,
+                    relativePath TEXT NOT NULL,
+                    displayName TEXT NOT NULL,
+                    mimeType TEXT NOT NULL,
+                    sizeBytes INTEGER NOT NULL,
+                    orderIndex INTEGER NOT NULL,
+                    FOREIGN KEY(documentId) REFERENCES documents(id) ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+                """.trimIndent(),
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS index_document_attachments_documentId ON document_attachments(documentId)")
+        }
+    }
 
     /**
      * Минимальная версия схемы, из которой существует цепочка миграций

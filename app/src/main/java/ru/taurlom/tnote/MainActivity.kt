@@ -2,6 +2,7 @@ package ru.taurlom.tnote
 
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
+import android.app.KeyguardManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -17,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -38,6 +40,7 @@ import ru.taurlom.tnote.domain.model.SharedText
 import ru.taurlom.tnote.domain.model.ThemeKind
 import ru.taurlom.tnote.domain.repository.SettingsRepository
 import ru.taurlom.tnote.presentation.error.AppErrorBus
+import ru.taurlom.tnote.presentation.lock.LocalDocumentExternalActivity
 import ru.taurlom.tnote.presentation.lock.SectionLockViewModel
 import ru.taurlom.tnote.presentation.navigation.AppNavigation
 import ru.taurlom.tnote.presentation.screens.settings.SettingsViewModel
@@ -187,18 +190,20 @@ class MainActivity : AppCompatActivity() {
                     color = MaterialTheme.colorScheme.background,
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
-                        AppNavigation(
-                            pendingShareUri = pendingShareUri.value,
-                            onPendingShareUriHandled = { pendingShareUri.value = null },
-                            pendingSharedText = pendingSharedText.value,
-                            onPendingSharedTextHandled = { pendingSharedText.value = null },
-                            pendingOpenCalendar = pendingOpenCalendar.value,
-                            onPendingOpenCalendarHandled = { pendingOpenCalendar.value = false },
-                            pendingOpenLists = pendingOpenLists.value,
-                            onPendingOpenListsHandled = { pendingOpenLists.value = false },
-                            pendingNewNote = pendingNewNote.value,
-                            onPendingNewNoteHandled = { pendingNewNote.value = false },
-                        )
+                        CompositionLocalProvider(LocalDocumentExternalActivity provides sectionLockViewModel::launchExternalActivity) {
+                            AppNavigation(
+                                pendingShareUri = pendingShareUri.value,
+                                onPendingShareUriHandled = { pendingShareUri.value = null },
+                                pendingSharedText = pendingSharedText.value,
+                                onPendingSharedTextHandled = { pendingSharedText.value = null },
+                                pendingOpenCalendar = pendingOpenCalendar.value,
+                                onPendingOpenCalendarHandled = { pendingOpenCalendar.value = false },
+                                pendingOpenLists = pendingOpenLists.value,
+                                onPendingOpenListsHandled = { pendingOpenLists.value = false },
+                                pendingNewNote = pendingNewNote.value,
+                                onPendingNewNoteHandled = { pendingNewNote.value = false },
+                            )
+                        }
                         // Единый канал ошибок действий (AppErrorBus): отказ
                         // записи и т.п. — snackbar вместо краша. Действия
                         // со своей реакцией (бэкап, шэring) сюда не приходят.
@@ -293,10 +298,14 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
-        // Защита раздела «Документы»: уход в фон запирает раздел обратно.
-        // Системный диалог подтверждения (Keyguard на старых API) тоже
-        // приводит сюда — безвредно: сессия в этот момент ещё закрыта.
-        sectionLockViewModel.onAppBackgrounded()
+        if (!isChangingConfigurations) {
+            sectionLockViewModel.onAppBackgrounded(getSystemService(KeyguardManager::class.java).isKeyguardLocked)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        sectionLockViewModel.onAppResumed()
     }
 
     private fun handleIncomingIntent(intent: Intent?) {

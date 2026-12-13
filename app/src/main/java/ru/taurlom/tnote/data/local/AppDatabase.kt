@@ -8,6 +8,7 @@ import ru.taurlom.tnote.data.local.entity.CaldavAccountEntity
 import ru.taurlom.tnote.data.local.entity.CaldavTombstoneEntity
 import ru.taurlom.tnote.data.local.entity.CalendarNoteEntity
 import ru.taurlom.tnote.data.local.entity.CategoryEntity
+import ru.taurlom.tnote.data.local.entity.DocumentAttachmentEntity
 import ru.taurlom.tnote.data.local.entity.DocumentEntity
 import ru.taurlom.tnote.data.local.entity.DocumentPhotoEntity
 import ru.taurlom.tnote.data.local.entity.NoteEntity
@@ -25,6 +26,7 @@ import ru.taurlom.tnote.data.local.entity.TaskEntity
         CaldavTombstoneEntity::class,
         DocumentEntity::class,
         DocumentPhotoEntity::class,
+        DocumentAttachmentEntity::class,
         NoteEntity::class,
         NotePhotoEntity::class,
     ],
@@ -44,7 +46,7 @@ abstract class AppDatabase : RoomDatabase() {
          * архива и разницы не увидели бы.
          */
         const val DB_NAME = "time_manager.db"
-        internal const val SCHEMA_VERSION = 30
+        internal const val SCHEMA_VERSION = 31
 
         internal fun builder(context: Context, name: String = DB_NAME): Builder<AppDatabase> = Room.databaseBuilder(
             context,
@@ -76,6 +78,7 @@ abstract class AppDatabase : RoomDatabase() {
             AppDatabaseMigration.MIGRATION_27_28,
             AppDatabaseMigration.MIGRATION_28_29,
             AppDatabaseMigration.MIGRATION_29_30,
+            AppDatabaseMigration.MIGRATION_30_31,
         )
     }
 

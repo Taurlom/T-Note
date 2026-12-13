@@ -12,4 +12,6 @@ data class DocumentWithPhotos(
         entityColumn = "documentId",
     )
     val photos: List<DocumentPhotoEntity>,
+    @Relation(parentColumn = "id", entityColumn = "documentId")
+    val attachments: List<DocumentAttachmentEntity> = emptyList(),
 )

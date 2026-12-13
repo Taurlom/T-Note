@@ -75,7 +75,7 @@ sealed class BackupImportException(message: String, cause: Throwable? = null) : 
 }
 
 /** Итог экспорта/импорта: число фото в архиве и пути к отсутствующим вложениям. */
-data class BackupSummary(val photos: Int, val missingPhotos: List<String> = emptyList())
+data class BackupSummary(val photos: Int, val missingPhotos: List<String> = emptyList(), val files: Int = 0)
 
 /** Шапка копии: чтобы пользователь подтверждал восстановление осознанно. */
-data class BackupDescription(val createdAt: Long, val appVersion: String, val photos: Int, val missingPhotos: Int)
+data class BackupDescription(val createdAt: Long, val appVersion: String, val photos: Int, val missingPhotos: Int, val files: Int = 0)

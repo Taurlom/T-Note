@@ -7,4 +7,5 @@ data class DocumentsUiState(
     val isSaving: Boolean = false,
     val attachmentCopyFailed: Boolean = false,
     val saveSucceeded: Boolean = false,
+    val fileError: ru.taurlom.tnote.domain.repository.DocumentFileException? = null,
 )

@@ -19,6 +19,7 @@ import org.json.JSONException
 import org.json.JSONObject
 import ru.taurlom.tnote.data.local.AppDatabase
 import ru.taurlom.tnote.data.local.AppDatabaseMigration
+import ru.taurlom.tnote.data.local.DocumentFileSaver
 import ru.taurlom.tnote.data.local.DocumentPhotoSaver
 import ru.taurlom.tnote.data.local.NotePhotoSaver
 import ru.taurlom.tnote.data.local.useDatabase
@@ -99,15 +100,17 @@ class BackupRepositoryImpl @Inject constructor(
         // Самопроверка: каждый путь фото (документов и заметок) из базы
         // должен существовать на диске. Несуществующие в копию не попадут —
         // пользователь узнает об этом сразу (тост), а не после восстановления.
-        val referenced = documentRepository.getAll().first().flatMap { it.photoPaths } +
+        val referenced = documentRepository.getAll().first().flatMap { it.photoPaths + it.attachments.map { file -> file.relativePath } } +
             noteRepository.getAll().first().flatMap { it.photoPaths }
         val missing = referenced.filterNot { File(context.filesDir, it).exists() }
         val photoFiles = photosDir().walkTopDown().filter { it.isFile }.toList()
         val notePhotoFiles = notePhotosDir().walkTopDown().filter { it.isFile }.toList()
+        val documentFiles = File(context.filesDir, FILES_DIR).walkTopDown().filter { it.isFile }.toList()
         // Сироты: файлы есть, ссылок нет — наследие старых гонок записи.
         val orphans =
             countOrphans(photoFiles, photosDir(), PHOTOS_DIR, referenced) +
-                countOrphans(notePhotoFiles, notePhotosDir(), NOTE_PHOTOS_DIR, referenced)
+                countOrphans(notePhotoFiles, notePhotosDir(), NOTE_PHOTOS_DIR, referenced) +
+                countOrphans(documentFiles, File(context.filesDir, FILES_DIR), FILES_DIR, referenced)
 
         val stream = context.contentResolver.openOutputStream(target, "wt")
             ?: throw IllegalStateException("Не удалось открыть файл для записи")
@@ -116,7 +119,7 @@ class BackupRepositoryImpl @Inject constructor(
                 ZipOutputStream(BufferedOutputStream(output)).use { zip ->
                     zip.writeJson(
                         MANIFEST_ENTRY,
-                        manifestJson(photoFiles.size, notePhotoFiles.size, missing, orphans),
+                        manifestJson(photoFiles.size, notePhotoFiles.size, missing, orphans).put("files", documentFiles.size),
                     )
 
                     val dbFile = context.getDatabasePath(AppDatabase.DB_NAME)
@@ -138,6 +141,7 @@ class BackupRepositoryImpl @Inject constructor(
                         val relative = file.relativeTo(notePhotosDir()).path
                         zip.writeFile("$NOTE_PHOTOS_DIR/$relative", file)
                     }
+                    documentFiles.forEach { file -> zip.writeFile("$FILES_DIR/${file.name}", file) }
                 }
             }
         } catch (t: Throwable) {
@@ -157,6 +161,7 @@ class BackupRepositoryImpl @Inject constructor(
         BackupSummary(
             photos = photoFiles.size + notePhotoFiles.size,
             missingPhotos = missing,
+            files = documentFiles.size,
         )
     }
 
@@ -176,6 +181,7 @@ class BackupRepositoryImpl @Inject constructor(
                 appVersion = meta.optString("appVersionName"),
                 photos = meta.optInt("photos"),
                 missingPhotos = meta.optJSONArray("missingPhotos")?.length() ?: 0,
+                files = meta.optInt("files"),
             )
         }
     }
@@ -194,12 +200,14 @@ class BackupRepositoryImpl @Inject constructor(
         val tempDir = restore.staged
         val photosOut = File(tempDir, PHOTOS_DIR)
         val notePhotosOut = File(tempDir, NOTE_PHOTOS_DIR)
+        val filesOut = File(tempDir, FILES_DIR)
         val dbOut = File(tempDir, AppDatabase.DB_NAME)
         var manifest: JSONObject? = null
         var restoredPhotos = 0
+        var restoredFiles = 0
 
         try {
-            check(photosOut.mkdirs() && notePhotosOut.mkdirs()) { "Cannot stage backup attachments" }
+            check(photosOut.mkdirs() && notePhotosOut.mkdirs() && filesOut.mkdirs()) { "Cannot stage backup attachments" }
             val input = context.contentResolver.openInputStream(source)
                 ?: throw IllegalStateException("Не удалось открыть файл копии")
             input.use { stream ->
@@ -260,6 +268,15 @@ class BackupRepositoryImpl @Inject constructor(
                                 // Стриминг на диск, без readBytes(): база
                                 // не обязана влезать в память процесса.
                                 dbOut.outputStream().buffered().use { copyEntry(it) }
+
+                            name.startsWith("$FILES_DIR/") -> {
+                                val filename = name.removePrefix("$FILES_DIR/")
+                                if (filename.isBlank() || filename == "." || filename == ".." || '/' in filename || '\\' in filename) {
+                                    throw BackupImportException.NotABackup
+                                }
+                                File(filesOut, filename).outputStream().buffered().use { copyEntry(it) }
+                                restoredFiles++
+                            }
 
                             name.startsWith("$PHOTOS_DIR/") &&
                                 File(name).name.isNotEmpty() -> {
@@ -328,7 +345,7 @@ class BackupRepositoryImpl @Inject constructor(
             val missing = validateRoomBackup(dbOut, tempDir)
             ensureActive()
             restore.ready(meta)
-            BackupSummary(photos = restoredPhotos, missingPhotos = missing)
+            BackupSummary(photos = restoredPhotos, missingPhotos = missing, files = restoredFiles)
         } finally {
             restore.discardPreparation()
         }
@@ -354,6 +371,17 @@ class BackupRepositoryImpl @Inject constructor(
                                 val plainName = name.isNotBlank() && name != "." && name != ".." && '/' !in name && '\\' !in name
                                 val local = name != path && plainName
                                 if (!local || !File(File(attachments, directory), name).isFile) missing += path
+                            }
+                        }
+                    }
+                    sql.query("SELECT relativePath FROM document_attachments").use { rows ->
+                        while (rows.moveToNext()) {
+                            val path = rows.getString(0)
+                            val filename = path.removePrefix("$FILES_DIR/")
+                            if (filename == path || filename.isBlank() || filename == "." || filename == ".." ||
+                                '/' in filename || '\\' in filename || !File(filesOutDirectory(attachments), filename).isFile
+                            ) {
+                                missing += path
                             }
                         }
                     }
@@ -416,6 +444,8 @@ class BackupRepositoryImpl @Inject constructor(
     }
 
     private fun photosDir(): File = File(context.filesDir, PHOTOS_DIR)
+
+    private fun filesOutDirectory(root: File): File = File(root, FILES_DIR)
 
     private fun notePhotosDir(): File = File(context.filesDir, NOTE_PHOTOS_DIR)
 
@@ -527,6 +557,7 @@ class BackupRepositoryImpl @Inject constructor(
         const val DATABASE_DIR = "database"
         const val PHOTOS_DIR = DocumentPhotoSaver.PHOTOS_DIR
         const val NOTE_PHOTOS_DIR = NotePhotoSaver.PHOTOS_DIR
+        const val FILES_DIR = DocumentFileSaver.FILES_DIR
 
         // Потолки распаковки недоверенного архива (zip-бомба: сжатые до
         // килобайтов данные распаковываются в гигабайты). Числа щедрые —

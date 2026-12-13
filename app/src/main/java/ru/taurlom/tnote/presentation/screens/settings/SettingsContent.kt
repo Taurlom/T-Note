@@ -253,14 +253,14 @@ internal fun SettingsContent(
                                 stringResource(
                                     R.string.backup_import_meta_missing,
                                     formatDateTime(meta.createdAt),
-                                    meta.photos,
+                                    meta.photos + meta.files,
                                     meta.missingPhotos,
                                 )
                             } else {
                                 stringResource(
                                     R.string.backup_import_meta,
                                     formatDateTime(meta.createdAt),
-                                    meta.photos,
+                                    meta.photos + meta.files,
                                 )
                             },
                             style = MaterialTheme.typography.bodyMedium,

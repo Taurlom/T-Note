@@ -5,6 +5,7 @@ import dagger.Module
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import ru.taurlom.tnote.data.backup.BackupRepositoryImpl
+import ru.taurlom.tnote.data.local.DocumentFileSaver
 import ru.taurlom.tnote.data.local.DocumentPhotoSaver
 import ru.taurlom.tnote.data.local.NotePhotoSaver
 import ru.taurlom.tnote.data.notifications.WorkManagerReminderScheduler
@@ -22,6 +23,7 @@ import ru.taurlom.tnote.domain.notifications.ReminderScheduler
 import ru.taurlom.tnote.domain.repository.BackupRepository
 import ru.taurlom.tnote.domain.repository.CalendarRepository
 import ru.taurlom.tnote.domain.repository.CategoryRepository
+import ru.taurlom.tnote.domain.repository.DocumentFileStorage
 import ru.taurlom.tnote.domain.repository.DocumentRepository
 import ru.taurlom.tnote.domain.repository.ListShareRepository
 import ru.taurlom.tnote.domain.repository.NoteRepository
@@ -36,6 +38,9 @@ import javax.inject.Singleton
 @Module
 @InstallIn(SingletonComponent::class)
 abstract class RepositoryModule {
+    @Binds
+    @Singleton
+    abstract fun bindDocumentFileStorage(impl: DocumentFileSaver): DocumentFileStorage
 
     @Binds
     @Singleton

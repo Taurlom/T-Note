@@ -9,4 +9,5 @@ data class Document(
     val createdAt: Long,
     /** Порядок в списке (перетаскивание), как у задач и категорий. */
     val position: Int = 0,
+    val attachments: List<DocumentAttachment> = emptyList(),
 )

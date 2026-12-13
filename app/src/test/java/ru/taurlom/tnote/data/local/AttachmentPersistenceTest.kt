@@ -54,7 +54,7 @@ class AttachmentPersistenceTest {
 
     @Test
     fun `unavailable attachment does not create a partially saved document`() = runBlocking {
-        val save = AddDocumentUseCase(documents, DocumentPhotoSaver(context), Clock.systemUTC())
+        val save = AddDocumentUseCase(documents, DocumentPhotoSaver(context), Clock.systemUTC(), DocumentFileSaver(context))
         val draft = Document(title = "Draft", createdAt = 0)
         val failure = runCatching { save(draft, listOf(readableUri(), missingUri())) }.exceptionOrNull()
         assertTrue(failure is PhotoCopyException)

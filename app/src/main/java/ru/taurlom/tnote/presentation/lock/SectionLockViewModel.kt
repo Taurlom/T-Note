@@ -26,6 +26,7 @@ class SectionLockViewModel @Inject constructor(settingsRepository: SettingsRepos
 
     /** true — текущая foreground-сессия прошла системное подтверждение. */
     private val sessionUnlocked = MutableStateFlow(false)
+    private val session = DocumentLockSession()
 
     /**
      * true — содержимое «Документов» должно быть закрыто заглушкой.
@@ -40,11 +41,17 @@ class SectionLockViewModel @Inject constructor(settingsRepository: SettingsRepos
             .stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
     fun onUnlocked() {
+        session.unlock()
         sessionUnlocked.value = true
     }
 
+    fun launchExternalActivity(launch: () -> Unit) = session.launchExternal(launch)
+
+    fun onAppResumed() = session.resumed()
+
     /** Запирание при уходе в фон (MainActivity.onStop). */
-    fun onAppBackgrounded() {
-        sessionUnlocked.value = false
+    fun onAppBackgrounded(deviceLocked: Boolean = false) {
+        session.background(deviceLocked)
+        sessionUnlocked.value = session.unlocked
     }
 }

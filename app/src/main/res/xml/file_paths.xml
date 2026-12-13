@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
+    <files-path name="document_files" path="document_files/" />
     <cache-path
         name="document_camera_captures"
         path="camera_captures/" />

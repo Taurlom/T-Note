@@ -3,6 +3,8 @@ package ru.taurlom.tnote.presentation.components
 import android.content.Intent
 import android.net.Uri
 import android.provider.MediaStore
+import android.provider.OpenableColumns
+import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -18,9 +20,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,8 +40,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.core.net.toUri
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import ru.taurlom.tnote.R
 import ru.taurlom.tnote.domain.model.Document
+import ru.taurlom.tnote.domain.model.DocumentAttachment
+import ru.taurlom.tnote.domain.repository.DocumentFileException
+import ru.taurlom.tnote.presentation.lock.LocalDocumentExternalActivity
 import ru.taurlom.tnote.presentation.theme.AppTheme
 import java.io.File
 
@@ -50,10 +60,12 @@ fun DocumentInputDialog(
     document: Document? = null,
     isSaving: Boolean = false,
     attachmentCopyFailed: Boolean = false,
+    fileError: DocumentFileException? = null,
     onDismiss: () -> Unit,
-    onConfirm: (document: Document, photoUris: List<Uri>, removedPhotoPaths: List<String>) -> Unit,
+    onConfirm: (Document, List<Uri>, List<String>, List<Uri>, List<String>) -> Unit,
 ) {
     val isEdit = document != null
+    val launchExternal = LocalDocumentExternalActivity.current
 
     var title by rememberSaveable { mutableStateOf(document?.title.orEmpty()) }
     var description by rememberSaveable { mutableStateOf(document?.description.orEmpty()) }
@@ -61,6 +73,15 @@ fun DocumentInputDialog(
     val existingPhotoPaths = remember(document) { document?.photoPaths ?: emptyList() }
     var removedExistingPaths by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     var newPhotoUris by rememberSaveable { mutableStateOf(arrayListOf<Uri>()) }
+    var newFileUris by rememberSaveable { mutableStateOf(arrayListOf<Uri>()) }
+    var removedFileIds by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    var tooManyFiles by rememberSaveable { mutableStateOf(false) }
+    val existingFiles = document?.attachments.orEmpty().filterNot { it.id in removedFileIds }
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        val selected = (newFileUris + uris).distinct()
+        tooManyFiles = existingFiles.size + selected.size > DocumentAttachment.MAX_FILES
+        newFileUris = ArrayList(selected.take((DocumentAttachment.MAX_FILES - existingFiles.size).coerceAtLeast(0)))
+    }
 
     val context = LocalContext.current
     val isCameraAvailable = remember {
@@ -99,7 +120,7 @@ fun DocumentInputDialog(
             photoFile,
         )
         pendingCaptureUriString = uri.toString()
-        cameraLauncher.launch(uri)
+        launchExternal { cameraLauncher.launch(uri) }
     }
 
     AppDialog(
@@ -133,9 +154,11 @@ fun DocumentInputDialog(
                 isCameraAvailable = isCameraAvailable,
                 onAddClick = {
                     if (!isSaving) {
-                        photoPickerLauncher.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                        )
+                        launchExternal {
+                            photoPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                            )
+                        }
                     }
                 },
                 onCameraClick = { if (!isSaving) launchCameraCapture() },
@@ -144,6 +167,44 @@ fun DocumentInputDialog(
             )
             if (attachmentCopyFailed) {
                 Text(stringResource(R.string.attachment_copy_failed), color = AppTheme.colors.errorAccent)
+            }
+            Text(stringResource(R.string.document_files), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.document_files_limits), style = MaterialTheme.typography.bodySmall)
+            existingFiles.forEach { file ->
+                SelectedDocumentFile(file.displayName, Formatter.formatFileSize(context, file.sizeBytes), !isSaving) {
+                    removedFileIds = ArrayList(removedFileIds + file.id)
+                }
+            }
+            newFileUris.forEach { uri ->
+                var name by remember(uri) { mutableStateOf(uri.lastPathSegment.orEmpty()) }
+                LaunchedEffect(uri) {
+                    name = withContext(Dispatchers.IO) {
+                        runCatching {
+                            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                                if (cursor.moveToFirst()) cursor.getString(0) else null
+                            }
+                        }.getOrNull() ?: uri.lastPathSegment.orEmpty()
+                    }
+                }
+                SelectedDocumentFile(name, stringResource(R.string.document_file_pending), !isSaving) {
+                    newFileUris = ArrayList(newFileUris - uri)
+                    tooManyFiles = false
+                }
+            }
+            AppButton(
+                onClick = { launchExternal { filePicker.launch(arrayOf("*/*")) } },
+                enabled = !isSaving && existingFiles.size + newFileUris.size < DocumentAttachment.MAX_FILES,
+            ) { Text(stringResource(R.string.document_add_file)) }
+            val error = when {
+                tooManyFiles || fileError is DocumentFileException.TooMany -> R.string.document_files_too_many
+                fileError is DocumentFileException.TooLarge -> R.string.document_file_too_large
+                fileError != null -> R.string.document_file_copy_failed
+                else -> null
+            }
+            error?.let { Text(stringResource(it), color = AppTheme.colors.errorAccent) }
+            if (isSaving) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+                Text(stringResource(R.string.document_files_saving))
             }
         },
         confirmButton = {
@@ -158,6 +219,8 @@ fun DocumentInputDialog(
                         resultDocument,
                         newPhotoUris.toList(),
                         removedExistingPaths.toList(),
+                        newFileUris.toList(),
+                        removedFileIds.toList(),
                     )
                 },
                 enabled = title.isNotBlank() && !isSaving,
@@ -166,6 +229,19 @@ fun DocumentInputDialog(
             }
         },
     )
+}
+
+@Composable
+private fun SelectedDocumentFile(name: String, subtitle: String, enabled: Boolean, onRemove: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(name, maxLines = 2, style = MaterialTheme.typography.bodyMedium)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall)
+        }
+        IconButton(onClick = onRemove, enabled = enabled) {
+            Icon(painterResource(R.drawable.ic_close), stringResource(R.string.document_remove_file))
+        }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

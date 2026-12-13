@@ -37,6 +37,7 @@ import ru.taurlom.tnote.R
 import ru.taurlom.tnote.presentation.components.AppScaffold
 import ru.taurlom.tnote.presentation.components.AppTopBar
 import ru.taurlom.tnote.presentation.components.ConfirmDeleteDialog
+import ru.taurlom.tnote.presentation.components.DocumentFileList
 import ru.taurlom.tnote.presentation.components.PhotoGalleryDialog
 import ru.taurlom.tnote.presentation.components.PhotoTile
 import java.io.File
@@ -150,6 +151,9 @@ fun DocumentDetailScreen(onBackClick: () -> Unit, viewModel: DocumentDetailViewM
             }
 
             Spacer(modifier = Modifier.height(16.dp))
+            if (document.attachments.isNotEmpty()) {
+                DocumentFileList(document.attachments, viewModel::removeAttachment)
+            }
         }
     }
 

@@ -218,7 +218,7 @@ class SettingsViewModel @Inject constructor(
             runBackup {
                 val summary = backupRepository.exportBackup(target)
                 BackupResult.Exported(
-                    photos = summary.photos,
+                    photos = summary.photos + summary.files,
                     missing = summary.missingPhotos.size,
                 )
             }

@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import org.json.JSONObject
 import ru.taurlom.tnote.data.local.AppDatabase
+import ru.taurlom.tnote.data.local.DocumentFileSaver
 import ru.taurlom.tnote.data.local.DocumentPhotoSaver
 import ru.taurlom.tnote.data.local.NotePhotoSaver
 import ru.taurlom.tnote.data.local.useDatabase
@@ -34,6 +35,8 @@ internal class BackupRestoreJournal(private val context: Context) {
         File(database.path + "-wal"),
         File(database.path + "-shm"),
         File(database.path + "-journal"),
+        // Append only: existing journals encode the previous target indices as a bit mask.
+        File(context.filesDir, DocumentFileSaver.FILES_DIR),
     )
 
     /** Подготовка не затрагивает живые файлы, даже если процесс остановится. */
@@ -83,6 +86,10 @@ internal class BackupRestoreJournal(private val context: Context) {
                 if (target.exists()) rename(target, File(originals, target.name))
             }
             targets.take(3).forEach { target -> rename(File(staged, target.name), target) }
+            val filesTarget = targets.last()
+            val stagedFiles = File(staged, filesTarget.name)
+            if (!stagedFiles.exists()) check(stagedFiles.mkdirs())
+            rename(stagedFiles, filesTarget)
             // В том числе если с подготовки копии приложение успело обновиться.
             AppDatabase.builder(context).build().useDatabase { it.openHelper.readableDatabase }
             write(committed, "")

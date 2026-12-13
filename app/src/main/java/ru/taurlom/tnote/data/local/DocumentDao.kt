@@ -8,6 +8,7 @@ import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
+import ru.taurlom.tnote.data.local.entity.DocumentAttachmentEntity
 import ru.taurlom.tnote.data.local.entity.DocumentEntity
 import ru.taurlom.tnote.data.local.entity.DocumentPhotoEntity
 import ru.taurlom.tnote.data.local.entity.DocumentWithPhotos
@@ -55,21 +56,38 @@ interface DocumentDao {
     @Query("DELETE FROM document_photos WHERE photoPath = :path")
     suspend fun deletePhotoByPath(path: String)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAttachments(files: List<DocumentAttachmentEntity>)
+
+    @Query("DELETE FROM document_attachments WHERE documentId = :documentId")
+    suspend fun deleteAttachmentsByDocumentId(documentId: Long)
+
     @Transaction
-    suspend fun insertDocumentWithPhotos(document: DocumentEntity, photos: List<DocumentPhotoEntity>): Long {
+    suspend fun insertDocumentWithPhotos(
+        document: DocumentEntity,
+        photos: List<DocumentPhotoEntity>,
+        attachments: List<DocumentAttachmentEntity> = emptyList(),
+    ): Long {
         val documentId = insert(document)
         insertPhotos(
             photos.mapIndexed { index, photo ->
                 photo.copy(documentId = documentId, orderIndex = index)
             },
         )
+        insertAttachments(attachments.mapIndexed { index, file -> file.copy(documentId = documentId, orderIndex = index) })
         return documentId
     }
 
     @Transaction
-    suspend fun updateDocumentWithPhotos(document: DocumentEntity, photos: List<DocumentPhotoEntity>) {
+    suspend fun updateDocumentWithPhotos(
+        document: DocumentEntity,
+        photos: List<DocumentPhotoEntity>,
+        attachments: List<DocumentAttachmentEntity> = emptyList(),
+    ) {
         update(document)
         deletePhotosByDocumentId(document.id)
+        deleteAttachmentsByDocumentId(document.id)
+        insertAttachments(attachments.mapIndexed { index, file -> file.copy(documentId = document.id, orderIndex = index) })
         insertPhotos(
             photos.mapIndexed { index, photo ->
                 photo.copy(documentId = document.id, orderIndex = index)

@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import ru.taurlom.tnote.domain.model.Document
+import ru.taurlom.tnote.domain.repository.DocumentFileException
 import ru.taurlom.tnote.domain.repository.PhotoCopyException
 import ru.taurlom.tnote.domain.usecase.document.AddDocumentUseCase
 import ru.taurlom.tnote.domain.usecase.document.DeleteDocumentUseCase
@@ -65,24 +66,33 @@ class DocumentsViewModel @Inject constructor(
     }
 
     fun clearAttachmentError() {
-        _uiState.update { it.copy(attachmentCopyFailed = false) }
+        _uiState.update { it.copy(attachmentCopyFailed = false, fileError = null) }
     }
 
     fun saveResultShown() {
         _uiState.update { it.copy(saveSucceeded = false) }
     }
 
-    fun save(document: Document, photoUris: List<Uri>, removedPhotoPaths: List<String>) {
+    fun save(
+        document: Document,
+        photoUris: List<Uri>,
+        removedPhotoPaths: List<String>,
+        fileUris: List<Uri>,
+        removedFileIds: List<String>,
+    ) {
         if (_uiState.value.isSaving) return
-        _uiState.update { it.copy(isSaving = true, attachmentCopyFailed = false) }
+        _uiState.update { it.copy(isSaving = true, attachmentCopyFailed = false, fileError = null) }
         launchCatching {
             try {
                 val sources = photoUris.map(Uri::toString)
                 if (document.id == 0L) {
-                    addDocumentUseCase(document, sources)
+                    addDocumentUseCase(document, sources, fileUris.map(Uri::toString))
                 } else {
-                    updateDocumentUseCase(document, sources, removedPhotoPaths)
+                    updateDocumentUseCase(document, sources, removedPhotoPaths, fileUris.map(Uri::toString), removedFileIds)
                 }
+            } catch (e: DocumentFileException) {
+                _uiState.update { it.copy(fileError = e) }
+                return@launchCatching
             } catch (_: PhotoCopyException) {
                 _uiState.update { it.copy(attachmentCopyFailed = true) }
                 return@launchCatching

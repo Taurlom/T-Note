@@ -1,22 +1,12 @@
 package ru.taurlom.tnote.presentation.components
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MenuDefaults
-import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
@@ -129,71 +119,16 @@ fun SectionTopBar(
     }
 }
 
-/**
- * Меню ⋮ раздела: «Загрузить список» и «Архив» — по переданным колбэкам
- * (показывается только то, на что есть действие).
- *
- * Кнопка и [DropdownMenu] обёрнуты в [Box]: попап позиционируется по узлу
- * меню, а узел нулевого размера без обёртки вставал в начало родительского
- * ряда — меню открывалось у левого края экрана вместо позиции под иконкой.
- *
- * Цвета — роли приложения: пункты — [AppTheme.colors.menuItemContent] (в тёмной
- * теме — акцент Gold), контейнер — как у диалогов ([AppTheme.colors.dialogContainer]),
- * контур — [AppTheme.colors.menuBorder], отделяющий меню от фона.
- */
+/** Available section actions share their appearance with attachment menus. */
 @Composable
 private fun SectionMenu(onImportLists: (() -> Unit)?, onArchiveClick: (() -> Unit)?, iconTint: Color? = null) {
-    var expanded by remember { mutableStateOf(false) }
-    val itemColors = MenuDefaults.itemColors(
-        textColor = AppTheme.colors.menuItemContent,
-        leadingIconColor = AppTheme.colors.menuItemContent,
+    val importTitle = stringResource(R.string.load_list)
+    val archiveTitle = stringResource(R.string.archive_title)
+    AppButtonMenu(
+        iconTint = iconTint ?: AppTheme.colors.appBarContent,
+        actions = buildList {
+            onImportLists?.let { add(AppMenuAction(importTitle, R.drawable.ic_file_download, onClick = it)) }
+            onArchiveClick?.let { add(AppMenuAction(archiveTitle, R.drawable.ic_inventory_2, onClick = it)) }
+        },
     )
-    Box {
-        IconButton(onClick = { expanded = true }) {
-            Icon(
-                painter = painterResource(R.drawable.ic_more_vert),
-                contentDescription = stringResource(R.string.more),
-                tint = iconTint ?: AppTheme.colors.appBarContent,
-            )
-        }
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-            containerColor = AppTheme.colors.menuContainer,
-            border = BorderStroke(1.dp, AppTheme.colors.menuBorder),
-        ) {
-            if (onImportLists != null) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.load_list)) },
-                    leadingIcon = {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_file_download),
-                            contentDescription = null,
-                        )
-                    },
-                    colors = itemColors,
-                    onClick = {
-                        expanded = false
-                        onImportLists()
-                    },
-                )
-            }
-            if (onArchiveClick != null) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.archive_title)) },
-                    leadingIcon = {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_inventory_2),
-                            contentDescription = null,
-                        )
-                    },
-                    colors = itemColors,
-                    onClick = {
-                        expanded = false
-                        onArchiveClick()
-                    },
-                )
-            }
-        }
-    }
 }

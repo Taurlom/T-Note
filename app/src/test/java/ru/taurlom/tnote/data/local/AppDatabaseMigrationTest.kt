@@ -642,4 +642,31 @@ class AppDatabaseMigrationTest {
         }
         db.close()
     }
+
+    @Test
+    fun `migrate 30 to 31 preserves documents and photos and adds file attachments`() {
+        helper.createDatabase(30).use { db ->
+            db.prepare("INSERT INTO documents (id, title, description, createdAt, position) VALUES (1, 'Policy', '', 1, 0)")
+                .use { it.step() }
+            db.prepare("INSERT INTO document_photos (documentId, photoPath, orderIndex) VALUES (1, 'document_photos/p.jpg', 0)")
+                .use { it.step() }
+        }
+        helper.runMigrationsAndValidate(31, listOf(AppDatabaseMigration.MIGRATION_30_31)).use { db ->
+            db.prepare("SELECT title FROM documents WHERE id = 1").use {
+                assertTrue(it.step())
+                assertEquals("Policy", it.getText(0))
+            }
+            db.prepare("SELECT COUNT(*) FROM document_photos").use {
+                assertTrue(it.step())
+                assertEquals(1L, it.getLong(0))
+            }
+            db.prepare(
+                "INSERT INTO document_attachments VALUES ('a', 1, 'document_files/a.pdf', 'Contract.pdf', 'application/pdf', 12, 0)",
+            ).use { it.step() }
+            db.prepare("SELECT displayName FROM document_attachments").use {
+                assertTrue(it.step())
+                assertEquals("Contract.pdf", it.getText(0))
+            }
+        }
+    }
 }
