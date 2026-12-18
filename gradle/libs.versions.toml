@@ -39,7 +39,7 @@ okhttp = "5.5.1"
 play-services-auth = "22.0.0"
 # Парсеры, которые тянет вендоренный модуль richeditor-compose
 # (см. README.md модуля): разбор HTML и markdown в RichTextState.
-ksoup = "0.6.0"
+ksoup = "0.7.0"
 jetbrains-markdown = "0.7.18"
 desugar-jdk-libs = "2.1.5"
 # Разбор iCalendar (VEVENT/RRULE) для CalDAV-синхронизации (Этап 0).
